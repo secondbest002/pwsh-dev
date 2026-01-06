@@ -1,0 +1,47 @@
+# [0] PRE-FLIGHT
+# ------------------------------------------------------------------------------
+try { Clear-Host } catch { }
+
+# [1] CORE SETTINGS (Performance)
+# ------------------------------------------------------------------------------
+[Console]::InputEncoding = [System.Text.Encoding]::UTF8
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = [System.Text.Encoding]::UTF8
+
+# [2] MODULE PATH
+# ------------------------------------------------------------------------------
+# Add our local Modules folder to the environment path so PowerShell autofinds them
+$MyModules = "$HOME\Documents\PowerShell\Modules"
+if ($env:PSModulePath -notlike "*$MyModules*") {
+    $env:PSModulePath = "$MyModules;$env:PSModulePath"
+}
+
+# [3] VITAL IMPORTS (Startup)
+# ------------------------------------------------------------------------------
+# Suppress unapproved verb warnings and load essential modules
+# Suppress unapproved verb warnings and load essential modules
+try {
+    Import-Module EmptyX.Core -Force -DisableNameChecking -WarningAction SilentlyContinue
+    Import-Module EmptyX.Theme -Force -DisableNameChecking -WarningAction SilentlyContinue
+}
+catch {
+    Write-Verbose "Profile Load Error: $_"
+}
+
+# [4] VISUALS (Starship - faster than OMP)
+# ------------------------------------------------------------------------------
+Invoke-Expression (&starship init powershell)
+
+# [5] INTELLISENSE (PSReadLine)
+# ------------------------------------------------------------------------------
+if (Get-Module -Name PSReadLine -ListAvailable) {
+    try {
+        Set-PSReadLineOption -PredictionSource History
+        Set-PSReadLineOption -PredictionViewStyle ListView
+        Set-PSReadLineOption -EditMode Windows
+    }
+    catch {
+        # Ignore PSReadLine errors in non-interactive/headless environments
+        Write-Verbose "Skipping PSReadLine setup: $_"
+    }
+}

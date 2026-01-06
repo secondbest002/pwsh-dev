@@ -1,0 +1,5 @@
+# SCORECARD: EmptyX.Core (Baseline)
+Date: 2026-01-02
+Score: 64
+Status:  Needs Attention
+Findings: Missing Pester tests, BOM warnings.

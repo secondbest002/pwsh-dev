@@ -1,0 +1,32 @@
+# 📚 The Holy Book of Awareness (Knowledge Base)
+
+> "Those who cannot remember the bugs of the past are condemned to repeat them."
+
+This directory contains the collective wisdom of the EmptyX development journey. The Agent MUST consult this index before starting any critical infrastructure work.
+
+## 📖 The Commandments
+
+| ID | Title | Core Lesson |
+| :--- | :--- | :--- |
+| **001** | [The Scope Bug](./001-powershell-scoping.md) | `.` source in Functions = 💀. Use Discovery-Then-Load. |
+| **002** | [ The Write-Host Trap](./002-write-host-trap.md) | `Write-Host` is banned. Use `Write-SereneLog`. |
+| **003** | [The Monolith](./003-monolith-architecture.md) | Split UI and Logic. Max 200 lines/file. |
+| **004** | [NerdFonts Standard](./004-nerdfont-standard.md) | No Emojis. Use `Get-EXGlyph` for consistency. |
+| **005** | [Serene Safety](./005-automation-safety.md) | "Speed Kills". Always throttle loops > 10 items. |
+| **006** | [Browser-First Harvest](./006-browser-first-harvest.md) | Use user's browser for discovery, backend for downloading. |
+| **007** | [Static Array Trap](./007-static-array-trap.md) | `@()` + `.Add()` / `AddRange` = 💀. Use `[List[T]]` + cast. |
+| **008** | [The Export Override](./008-export-module-member-trap.md) | `Export-ModuleMember` in code kills Manifest exports. |
+| **011** | [PSSA Suppression Blindness](./011-pssa-suppression-blindness.md) | `[Diagnostics.CodeAnalysis.SuppressMessageAttribute]` |
+| **012** | [Headless UI Safety](./012-headless-ui-safety.md) | `try { $RowUI... } catch {}` |
+| **013** | [Internal Testing Strategy](./013-internal-testing-strategy.md) | `. "$PSScriptRoot\..\Internal\File.ps1"` |
+| **014** | [The Headless RawUI Trap](./014-headless-rawui-crash.md) | Wrap `$RawUI` in `try/catch` for CI/Pester safety. |
+| **015** | [Ghost Protocol Safety](./015-ghost-protocol-safety.md) | Use Gaussian Jitter & Coffee Breaks, never static sleep. |
+| **016** | [Smart Probe Pattern](./016-smart-probe-pattern.md) | Using lightweight probes to handle ambiguous user input. |
+| **017** | [Start-Process Quoting](./017-start-process-argument-quoting.md) | Strings with spaces in `-ArgumentList` need explicit quotes. |
+| **018** | [CLI Wrapper Fragility Pattern](./018-cli-wrapper-fragility.md) | External CLI tools can change their API without warning; validate and fallback. |
+
+## 🛠️ Usage
+- **Before Scaffolding**: Check for architectural anti-patterns.
+- **Before Enhancing**: Check for UI pattern violations.
+- **During Review**: Verify code against these laws.
+- [004-pester-3-compatibility.md](./004-pester-3-compatibility.md): Testing Modules in Legacy Environments

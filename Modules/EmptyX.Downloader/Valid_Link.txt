@@ -1,0 +1,5 @@
+yt video: "https://www.youtube.com/watch?v=KdoaiGTIBY4&pp=ygUUdGhlIGFydCBvZiBsaW51eCBjbGk%3D"
+yt music: "https://music.youtube.com/watch?v=_GXbXU4g_CA&si=JR1HFbDD34xvKt_S"
+yt playlist: "https://youtube.com/playlist?list=PLMfPU_BxnPBZfud4Oh4NT76F-iIIOZ2Zs&si=26FZWU1h2HkLPx-s"
+ig : "gampuans"
+tt : "zhrarhh"

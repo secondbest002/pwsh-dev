@@ -1,0 +1,15 @@
+# 󰙨 AUDIT SCORECARD: EmptyX.Core
+Date: 2026-01-03
+**Score: 68** (Delta: 󰙅 +4)
+**Status:**  Needs Attention
+
+## 󰙅 Analysis Details
+- **Linting (30/40)**: Still multiple warnings (BOM, Plural Nouns).
+- **Testing (8/30)**: New `Show-EXHistory` logic added, but Pester tests are still absent.
+- **Architecture (20/20)**: Solid. New `Public/History.ps1` integrated.
+- **Design (10/10)**: Serene.
+
+## 󰙅 Trend Tracking
+- **Baseline (2026-01-02)**: 64
+- **Current (2026-01-03)**: 68
+- **Improvement**: Added History tracking and terminal reader.
