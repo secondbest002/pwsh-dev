@@ -23,6 +23,7 @@ gampuans/
 .temp/
 temp/
 logs/
+!.agent/temp/
 *.log
 *.tmp
 .DS_Store
