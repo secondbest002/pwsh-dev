@@ -24,6 +24,9 @@ This directory contains the collective wisdom of the EmptyX development journey.
 | **016** | [Smart Probe Pattern](./016-smart-probe-pattern.md) | Using lightweight probes to handle ambiguous user input. |
 | **017** | [Start-Process Quoting](./017-start-process-argument-quoting.md) | Strings with spaces in `-ArgumentList` need explicit quotes. |
 | **018** | [CLI Wrapper Fragility Pattern](./018-cli-wrapper-fragility.md) | External CLI tools can change their API without warning; validate and fallback. |
+| **019** | [Provisioning Recipe](./019-provisioning-recipe.md) | Automate environment setup (Scoop/Winget) via `Bootstrap.ps1`. |
+| **020** | [Workspace Garage Trap](./020-workspace-garage-trap.md) | Always `cd` to project root before Git operations. |
+| **021** | [Secret Air-Gap](./021-secret-air-gap.md) | Store API Keys/Cookies outside the Git-synced workspace. |
 
 ## 🛠️ Usage
 - **Before Scaffolding**: Check for architectural anti-patterns.
