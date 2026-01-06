@@ -7,8 +7,21 @@
     Run this script on any new device to recreate the development environment.
 #>
 
+# [0] ADMIN CHECK - Scoop requires non-admin terminal
+# ------------------------------------------------------------------------------
+$IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if ($IsAdmin) {
+    Write-Host ""
+    Write-Host "  WARNING: Running as Administrator!" -ForegroundColor Red
+    Write-Host "   Scoop cannot be installed in elevated terminals." -ForegroundColor Yellow
+    Write-Host "   Please restart this script in a NORMAL (non-admin) terminal." -ForegroundColor Yellow
+    Write-Host ""
+    Read-Host "Press Enter to exit"
+    return
+}
+
 $ErrorActionPreference = "Stop"
-Write-Host "`n🚀 Starting Environment Provisioning..." -ForegroundColor Cyan
+Write-Host "`n  Starting Environment Provisioning..." -ForegroundColor Cyan
 
 # [1] SHELL PERMISSIONS
 # ------------------------------------------------------------------------------

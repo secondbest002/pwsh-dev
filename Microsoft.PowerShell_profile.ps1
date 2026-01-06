@@ -30,7 +30,17 @@ catch {
 
 # [4] VISUALS (Starship - faster than OMP)
 # ------------------------------------------------------------------------------
-Invoke-Expression (&starship init powershell)
+try {
+    if (Get-Command starship -ErrorAction SilentlyContinue) {
+        Invoke-Expression (&starship init powershell)
+    }
+    else {
+        Write-Verbose "Starship not found in PATH. Skipping prompt customization."
+    }
+}
+catch {
+    Write-Verbose "Starship init error: $_"
+}
 
 # [5] INTELLISENSE (PSReadLine)
 # ------------------------------------------------------------------------------

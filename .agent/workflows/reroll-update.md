@@ -15,8 +15,30 @@ description: Undo recent changes and restore previous stable state
 - **Manual Check**: List files modified in the last 60 minutes.
 
 ### 2. Restoration Strategy
-- **Ask User**: "Rollback to Git HEAD, or undo specific file edits?"
-- **Safety**: Do NOT delete new tests/docs unless explicitly told.
+
+#### Option A: Rollback to Last Checkpoint (Recommended)
+// turbo
+- List available checkpoints:
+    ```powershell
+    git tag -l "checkpoint-*" --sort=-creatordate | Select-Object -First 5
+    ```
+- User picks one → `git reset --hard checkpoint-xxx`
+
+#### Option B: Rollback to Specific Commit
+// turbo
+- Show recent history: `git log --oneline -10`
+- User picks commit → `git reset --hard <commit-hash>`
+
+#### Option C: Undo Specific Files Only
+// turbo
+- Keep other changes, restore specific file:
+    ```powershell
+    git checkout HEAD -- path/to/file.ps1
+    ```
+
+#### Safety Notes
+- Do NOT delete new tests/docs unless explicitly told.
+- Always verify module loads after rollback.
 
 ### 3. Restoration (Turbo)
 // turbo-all

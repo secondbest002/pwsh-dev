@@ -26,6 +26,32 @@ description: Formalize the end of a coding session (Clean, Document, Commit).
 - **Task Status**: Mark completed items in `task.md`.
 - **Next Steps**: Add a "Next Session" section to `task.md` so we know where to pick up.
 
+### 3.5. 🔄 Source Control Sync (The Git Handshake)
+
+#### Pre-Flight Safety (Create Checkpoint)
+// turbo
+- **Checkpoint Tag**: Create a "save point" before any push:
+    ```powershell
+    $tag = "checkpoint-$(Get-Date -Format 'yyyyMMdd-HHmm')"
+    git tag $tag
+    ```
+- **Why**: This is our rollback anchor — we can always return here via `/reroll-update`.
+
+#### Stage & Review
+// turbo
+- Stage all changes: `git add .`
+- Show status: `git status`
+- **Ask User**: "Ready to commit & push these changes?"
+
+#### If Approved
+// turbo
+- Commit: `git commit -m "[Session] <brief summary>"`
+- Push tags first: `git push --tags`
+- Push commits: `git push`
+
+#### If Declined
+- Skip push, remind: "Don't forget to commit manually later!"
+
 ### 4. 🏁 Sign Off
 - **Summary**: Provide a high-level summary of the *value* delivered this session.
 - **Quote**: End with a "Serene" quote or status update.
