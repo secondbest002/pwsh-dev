@@ -28,6 +28,7 @@ This directory contains the collective wisdom of the EmptyX development journey.
 | **020** | [Workspace Garage Trap](./020-workspace-garage-trap.md) | Always `cd` to project root before Git operations. |
 | **021** | [Secret Air-Gap](./021-secret-air-gap.md) | Store API Keys/Cookies outside the Git-synced workspace. |
 | **022** | [Scoop Admin Trap](./022-scoop-admin-trap.md) | Scoop refuses install as Administrator — by design. |
+| **023** | [Model-Task Alignment](./023-model-task-alignment.md) | Match model tier to task criticality. See `.agent/models/`. |
 
 ## 🛠️ Usage
 - **Before Scaffolding**: Check for architectural anti-patterns.
