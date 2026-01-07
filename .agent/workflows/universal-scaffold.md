@@ -13,7 +13,14 @@ description: Create new modules or functions with Serene/Enterprise standards.
     - **Module**: Full directory structure, manifest, and loader.
     - **Feature**: Individual script file in `Public/` or `Private/`.
 
-### 2. Knowledge Alignment
+### 2. Model Mode Check
+// turbo
+- **Check Model Tier**: If using Gemini Flash/Pro, remember **Model-Specific Protocols** (see `.agent/rules/50-model-specific-protocols.md`):
+  - 🔴 **Ultra-Strict** (Flash): Use `sequential-thinking` (min 10/6/4 thoughts) + `perplexity-ask` for all external facts
+  - 🟡 **Moderate-Strict** (Pro): Use `perplexity-ask` for post-2024 facts + `sequential-thinking` for architectural decisions
+  - 🟢 **Guided** (Claude): Recommended only
+
+### 3. Knowledge Alignment
 // turbo
 - **Read Lessons**: Ingest all lessons from `.agent/lessons/`.
 - **Enforce**: 

@@ -8,6 +8,13 @@ description: Plan and implement new features or enhancements.
 
 ## Steps
 
+### 0. Model Mode Check
+// turbo
+- **Check Model Tier**: Enhancement requires research and architecture planning. Follow **Model-Specific Protocols** (`.agent/rules/50-model-specific-protocols.md`):
+  - 🔴 **Ultra-Strict** (Flash): MANDATORY `sequential-thinking` (min 10 thoughts for architecture) + `perplexity-ask` for modern best practices
+  - 🟡 **Moderate-Strict** (Pro): MANDATORY `perplexity-ask` for post-2024 practices
+  - 🟢 **Guided** (Claude): Recommended for complex enhancements
+
 ### 1. Discovery & Research (The Foundation)
 - **Lesson Check**: Scan `.agent/lessons` for relevant past failures.
     - *Action*: Identify constraints (e.g., "No custom hosts per Lesson 002").

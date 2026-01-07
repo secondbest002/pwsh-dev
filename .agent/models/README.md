@@ -8,17 +8,17 @@ This guide helps you select the optimal AI model based on your task type.
 
 ## ⚡ Quick Decision Table
 
-| Task Type | Recommended Model | Why |
-|:---|:---|:---|
-| 🔧 **Complex Debugging** | Claude Opus 4.5 (Thinking) | Best reasoning, remembers rules |
-| 📐 **Multi-Phase Projects** | Claude Opus 4.5 (Thinking) | 30+ hour continuity |
-| 🔒 **Security Audit** | Claude Opus 4.5 (Thinking) | Deep analysis, low hallucination |
-| 💻 **Everyday Coding** | Claude Sonnet 4.5 (Thinking) | Good speed/quality balance |
-| ✏️ **Quick Edits / Q&A** | Claude Sonnet 4.5 | Fast, responsive |
-| 📚 **Research (Long Docs)** | Gemini 3 Pro (High) | 1M token context |
-| 🖼️ **Image-to-Code** | Gemini 3 Pro (High) | Multimodal strength |
-| ⚡ **Rapid Prototyping** | Gemini 3 Flash | Fastest (⚠️ needs guidance) |
-| 🔐 **Privacy-Sensitive** | GPT-OSS 120B | Self-hostable |
+| Task Type | Recommended Model | Strictness Level | Why |
+|:---|:---|:---|:---|
+| 🔧 **Complex Debugging** | Claude Opus 4.5 (Thinking) | 🟢 Guided | Best reasoning, remembers rules |
+| 📐 **Multi-Phase Projects** | Claude Opus 4.5 (Thinking) | 🟢 Guided | 30+ hour continuity |
+| 🔒 **Security Audit** | Claude Opus 4.5 (Thinking) | 🟢 Guided | Deep analysis, low hallucination |
+| 💻 **Everyday Coding** | Claude Sonnet 4.5 (Thinking) | 🟢 Guided | Good speed/quality balance |
+| ✏️ **Quick Edits / Q&A** | Claude Sonnet 4.5 | 🟢 Guided | Fast, responsive |
+| 📚 **Research (Long Docs)** | Gemini 3 Pro (High) | 🟡 Moderate-Strict | 1M token context |
+| 🖼️ **Image-to-Code** | Gemini 3 Pro (High) | 🟡 Moderate-Strict | Multimodal strength |
+| ⚡ **Rapid Prototyping** | Gemini 3 Flash | 🔴 Ultra-Strict | Fastest (strict rules enforce quality) |
+| 🔐 **Privacy-Sensitive** | GPT-OSS 120B | 🟢 Guided | Self-hostable |
 
 ---
 
@@ -44,12 +44,12 @@ This guide helps you select the optimal AI model based on your task type.
 ### Gemini 3 Flash
 > [!CAUTION]
 > **Known Issues**: Rushes through phased execution, may create new bugs when debugging.
-> **Mitigation**: Use explicit phase instructions, set `thinking_level` to `medium/high`.
+> **Mitigation**: 🔴 **Ultra-Strict Mode** enforced — mandatory `sequential-thinking` (10/6/4 min thoughts) and `perplexity-ask` for all external facts. See [50-model-specific-protocols.md](../rules/50-model-specific-protocols.md).
 
 ### Gemini 3 Pro (High)
 > [!WARNING]
 > **Known Issues**: 18% hallucination on recent topics, brings context from previous conversations.
-> **Mitigation**: Double-check facts, use for research not critical decisions.
+> **Mitigation**: 🟡 **Moderate-Strict Mode** enforced — mandatory `perplexity-ask` for post-2024 facts, `sequential-thinking` for architectural decisions. See [50-model-specific-protocols.md](../rules/50-model-specific-protocols.md).
 
 ---
 

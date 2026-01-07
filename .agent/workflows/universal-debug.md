@@ -8,6 +8,13 @@ description: Debug errors and implement ROOT CAUSE fixes (Architectural Integrit
 
 ## Steps
 
+### 0. Model Mode Check
+// turbo
+- **Check Model Tier**: Debugging requires deep reasoning. Follow **Model-Specific Protocols** (`.agent/rules/50-model-specific-protocols.md`):
+  - 🔴 **Ultra-Strict** (Flash): MANDATORY `sequential-thinking` (min 6 thoughts) + `perplexity-ask` for .NET/PowerShell concepts
+  - 🟡 **Moderate-Strict** (Pro): MANDATORY `sequential-thinking` for complex debugging
+  - 🟢 **Guided** (Claude): Recommended for subtle bugs
+
 ### 1. Root Cause Analysis (The Investigation)
 // turbo
 - **Triage**: Analyze `$Error[0]` and **ScriptStackTrace**.
