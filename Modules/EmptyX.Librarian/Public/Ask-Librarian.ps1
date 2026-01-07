@@ -2,8 +2,6 @@
 # ║  Ask-Librarian.ps1 :: Main Query Interface                                   ║
 # ╚══════════════════════════════════════════════════════════════════════════════╝
 
-# [PSSA Suppression] "Ask" verb is intentional for UX - "Ask the Librarian" is the metaphor
-[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
 function Ask-Librarian {
     <#
     .SYNOPSIS
@@ -25,6 +23,8 @@ function Ask-Librarian {
     .EXAMPLE
     Ask-Librarian "Explain Get-Process" -NoContext
     #>
+    # [PSSA Suppression] "Ask" verb is intentional for UX - "Ask the Librarian" is the metaphor
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
     [CmdletBinding()]
     param(
         [Parameter(Mandatory, Position = 0)]
@@ -32,6 +32,7 @@ function Ask-Librarian {
         
         [switch]$NoContext
     )
+
     
     # Display thinking indicator
     Write-SereneLog -Message "Searching library..." -Style "info" -Icon $Script:LibIcons.Search

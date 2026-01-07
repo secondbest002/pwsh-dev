@@ -26,6 +26,8 @@ $InternalModules = @(
     "LibrarianConfig.ps1",   # Configuration & API Key
     "LibrarianContext.ps1",  # [NEW] Context Generator
     "LibrarianLogic.ps1",    # Query parsing & matching
+    "LibrarianAnalytics.ps1",# [NEW] Analytics Engine (Frequency, Chains, Suggestions)
+    "LibrarianDocs.ps1",     # [NEW] External Docs Fetcher (Stack Overflow, MS Learn)
     "LibrarianOutput.ps1",   # EXVS rendering wrappers
     "LibrarianGhost.ps1",    # [NEW] Ghost Engine (Invisible Librarian)
     "Engines/GeminiCLI.ps1", # [NEW] Local GEMINI Engine (Must load before Brain)
@@ -69,5 +71,10 @@ Set-Alias -Name 'lib' -Value 'Ask-Librarian' -Scope Global -Force
 Set-Alias -Name 'ask-lib' -Value 'Ask-Librarian' -Scope Global -Force
 Set-Alias -Name 'libchat' -Value 'Enter-LibrarianChat' -Scope Global -Force
 Set-Alias -Name 'libthink' -Value 'Invoke-LibrarianThink' -Scope Global -Force
+Set-Alias -Name 'libinsights' -Value 'Get-LibrarianInsights' -Scope Global -Force
+Set-Alias -Name 'libchains' -Value 'Get-LibrarianChains' -Scope Global -Force
+Set-Alias -Name 'libdocs' -Value 'Search-LibrarianDocs' -Scope Global -Force
+Set-Alias -Name 'libsuggest' -Value 'Get-LibrarianSuggestion' -Scope Global -Force
 
 Write-Verbose "[EmptyX.Librarian] Module loaded successfully."
+

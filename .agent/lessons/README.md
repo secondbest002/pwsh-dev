@@ -29,6 +29,8 @@ This directory contains the collective wisdom of the EmptyX development journey.
 | **021** | [Secret Air-Gap](./021-secret-air-gap.md) | Store API Keys/Cookies outside the Git-synced workspace. |
 | **022** | [Scoop Admin Trap](./022-scoop-admin-trap.md) | Scoop refuses install as Administrator — by design. |
 | **023** | [Model-Task Alignment](./023-model-task-alignment.md) | Match model tier to task criticality. See `.agent/models/`. |
+| **024** | [Ethical API Integration](./024-ethical-api-integration.md) | Cache + Respect rate limits. Never circumvent with IP rotation. |
+| **025** | [Ghost Buffer Mining](./025-ghost-buffer-mining.md) | Mine existing command history instead of building new tracking. |
 
 ## 🛠️ Usage
 - **Before Scaffolding**: Check for architectural anti-patterns.

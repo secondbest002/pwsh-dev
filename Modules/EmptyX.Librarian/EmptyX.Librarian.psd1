@@ -1,6 +1,6 @@
 @{
     RootModule        = 'EmptyX.Librarian.psm1'
-    ModuleVersion     = '1.0.0'
+    ModuleVersion     = '1.1.0'
     GUID              = 'a1b2c3d4-e5f6-7890-abcd-ef1234567890'
     Author            = 'Firda'
     CompanyName       = 'EmptyX'
@@ -21,6 +21,12 @@
         'Enter-LibrarianTUI',    # [NEW] CLI Bridge
         'Invoke-LibrarianThink',
         
+        # Intelligence Upgrade (v1.1.0)
+        'Get-LibrarianInsights', # Analytics dashboard
+        'Get-LibrarianChains',   # Command pattern visualization
+        'Search-LibrarianDocs',  # External docs search
+        'Get-LibrarianSuggestion', # Smart command predictor
+        
         # Configuration
         'Get-LibrarianStatus',
         'Set-LibrarianConfig',
@@ -34,7 +40,11 @@
         'ask-lib',
         'libchat',
         'libthink',
-        'libtui'
+        'libtui',
+        'libinsights',
+        'libchains',
+        'libdocs',
+        'libsuggest'
     )
     
     PrivateData       = @{

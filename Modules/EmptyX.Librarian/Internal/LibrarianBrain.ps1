@@ -152,18 +152,19 @@ Problem: $Problem
 # ─────────────────────────────────────────────────────────────────────────────
 # [3] SIMPLE ASK (No Context)
 # ─────────────────────────────────────────────────────────────────────────────
-# [PSSA Suppression] "Ask" verb is intentional for UX - "Ask the Librarian" is the metaphor
-[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
 function Ask-LibrarianDirect {
     <#
     .SYNOPSIS
     Ask the Librarian a question without library context.
     #>
+    # [PSSA Suppression] "Ask" verb is intentional for UX - "Ask the Librarian" is the metaphor
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
         [string]$Question
     )
+
     
     $ContextStr = $null
     if (Get-Command Get-LibrarianGhostContext -ErrorAction SilentlyContinue) {
