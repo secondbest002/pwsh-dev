@@ -31,6 +31,8 @@ This directory contains the collective wisdom of the EmptyX development journey.
 | **023** | [Model-Task Alignment](./023-model-task-alignment.md) | Match model tier to task criticality. See `.agent/models/`. |
 | **024** | [Ethical API Integration](./024-ethical-api-integration.md) | Cache + Respect rate limits. Never circumvent with IP rotation. |
 | **025** | [Ghost Buffer Mining](./025-ghost-buffer-mining.md) | Mine existing command history instead of building new tracking. |
+| **026** | [SuppressMessageAttribute Placement](./026-suppress-message-attribute-placement.md) | Attributes go INSIDE function, on `param()` block. |
+
 
 ## 🛠️ Usage
 - **Before Scaffolding**: Check for architectural anti-patterns.
