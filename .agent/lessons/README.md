@@ -34,6 +34,8 @@ This directory contains the collective wisdom of the EmptyX development journey.
 | **026** | [SuppressMessageAttribute Placement](./026-suppress-message-attribute-placement.md) | Attributes go INSIDE function, on `param()` block. |
 | **027** | [AI Quality Enforcement](./027-ai-quality-enforcement.md) | Enforce mandatory reasoning via tiered strictness (deprecated - see 028). |
 | **028** | [Principle Over Prescription](./028-principle-over-prescription.md) | Universal principles > model-specific rules. Adapt to task, not model. |
+| **029** | [The Memory Anchor Pattern](./029-memory-anchor.md) | Structured state (`memory.json`) > Volatile Chat Context. |
+| **030** | [The Transparency Gate](./030-transparency-gate.md) | Explain Git markers (D/U/M) to users during heavy refactors. |
 
 
 ## 🛠️ Usage
