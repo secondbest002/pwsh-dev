@@ -11,6 +11,10 @@
 *.token
 config.json
 
+# [Agent Personal Preferences]
+.agent/config/protocol-preferences.json
+# (Keep .example.json tracked for team reference)
+
 # [User Data Storage]
 aagrescia/
 gampuans/

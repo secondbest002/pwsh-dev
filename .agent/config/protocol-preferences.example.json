@@ -1,0 +1,35 @@
+{
+    "_comment": "Model Protocol Preference Configuration",
+    "_usage": "Copy this file to protocol-preferences.json and customize for your needs",
+    "version": "1.0",
+    "_defaultStrictness_info": "Global default when no other preference matches. Values: auto | ultra-strict | moderate-strict | guided",
+    "defaultStrictness": "auto",
+    "_modelOverrides_info": "Per-model strictness mappings. Replaces auto-detection for specified models.",
+    "modelOverrides": {
+        "gemini-flash": "ultra-strict",
+        "gemini-pro": "moderate-strict",
+        "claude-sonnet": "guided",
+        "claude-opus": "guided"
+    },
+    "_sessionPreference_info": "Temporary override for current session only. Set via /engage-protocols [tier] -save. null = no override.",
+    "sessionPreference": null,
+    "_examples": {
+        "force_ultra_strict_everywhere": {
+            "defaultStrictness": "ultra-strict",
+            "modelOverrides": {},
+            "sessionPreference": null
+        },
+        "always_guided_mode": {
+            "defaultStrictness": "guided",
+            "modelOverrides": {},
+            "sessionPreference": null
+        },
+        "strict_on_flash_only": {
+            "defaultStrictness": "auto",
+            "modelOverrides": {
+                "gemini-flash": "ultra-strict"
+            },
+            "sessionPreference": null
+        }
+    }
+}
