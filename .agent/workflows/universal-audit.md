@@ -10,7 +10,7 @@ description: Zero-Trust Security Audit and Vulnerability Scanning
 
 ### 1. Static Security & Linting
 // turbo
-- **PSSA**: Run `Invoke-ScriptAnalyzer -Path . -Recurse`.
+- **PSSA**: Run `Invoke-ScriptAnalyzer -Path . -Recurse -CustomRulePath .agent/protocols/engineering/Sentinel.psm1`.
 - **Security Check**: Scan for hardcoded secrets or unsafe `Invoke-Expression`.
 - **Deep Scan**: Use `sequential-thinking` to review any `Invoke-Expression` or `[ScriptBlock]::Create` calls for injection risks.
 

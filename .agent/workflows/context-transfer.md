@@ -24,8 +24,13 @@ Run this when you are about to `wrap-up` or when the session is getting too long
 - **Action**: Write the analysis to `.agent/temp/session_context.md`.
 - **Note**: If the file exists, APPEND to it (Concept of "Running Notes").
 
+### 2.5. Dual-Purpose Checkpoint (Flight Log)
+- **Action**: Also create a compressed checkpoint in `.agent/memories/session_logs/`.
+- **Format**: Same as `/wrap-up` checkpoint (S__ block with @focus, @status, @decided, @pending).
+- **Why**: Serves both emergency recovery (parachute) and session continuity (flight log).
+
 ### 3. Handoff
-- **Notify**: "Context Saved. Ready for `wrap-up` or `universal-learn`."
+- **Notify**: "Context Saved. Full dump → `.agent/temp/session_context.md`. Checkpoint → `.agent/memories/session_logs/`. Ready for `wrap-up` or `universal-learn`."
 
 ---
 > "Preserve the thought, not just the code."

@@ -32,7 +32,8 @@ This directory contains the collective wisdom of the EmptyX development journey.
 | **024** | [Ethical API Integration](./024-ethical-api-integration.md) | Cache + Respect rate limits. Never circumvent with IP rotation. |
 | **025** | [Ghost Buffer Mining](./025-ghost-buffer-mining.md) | Mine existing command history instead of building new tracking. |
 | **026** | [SuppressMessageAttribute Placement](./026-suppress-message-attribute-placement.md) | Attributes go INSIDE function, on `param()` block. |
-| **027** | [AI Quality Enforcement](./027-ai-quality-enforcement.md) | Enforce mandatory reasoning via tiered strictness protocols. See `50-model-specific-protocols.md`. |
+| **027** | [AI Quality Enforcement](./027-ai-quality-enforcement.md) | Enforce mandatory reasoning via tiered strictness (deprecated - see 028). |
+| **028** | [Principle Over Prescription](./028-principle-over-prescription.md) | Universal principles > model-specific rules. Adapt to task, not model. |
 
 
 ## 🛠️ Usage

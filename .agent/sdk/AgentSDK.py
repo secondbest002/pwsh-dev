@@ -83,6 +83,11 @@ class AgentConfig:
     def get_current_session_file(cls) -> Path:
         """Get the current session pointer file."""
         return cls.get_state_dir() / "current_session.json"
+
+    @classmethod
+    def get_memory_file(cls) -> Path:
+        """Get the structured session memory file."""
+        return cls.get_state_dir() / "memory.json"
     
     @classmethod
     def get_tier_for_model(cls, model: str) -> str:
@@ -167,6 +172,22 @@ class SessionState:
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "SessionState":
         """Create from dictionary."""
+        return cls(**data)
+
+@dataclass
+class ContextMemory:
+    """Structured context memory for session recall."""
+    focus: str = ""
+    status: str = ""
+    decided: List[str] = field(default_factory=list)
+    pending: List[str] = field(default_factory=list)
+    updated_at: str = ""
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "ContextMemory":
         return cls(**data)
 
 # =============================================================================
@@ -492,10 +513,53 @@ class AgentSDK:
         """Get SDK version info."""
         return {
             "version": __version__,
-            "features": ["session", "mcp-tracking", "lesson-search", "quality-gates", "semantic-search", "context-injection", "auto-learning", "governance"],
+            "features": ["session", "mcp-tracking", "lesson-search", "quality-gates", "semantic-search", "context-injection", "auto-learning", "governance", "structured-memory"],
             "author": __author__,
             "description": __description__
         }
+
+    # =========================================================================
+    # STRUCTURED MEMORY (Phase 4 Enhancement)
+    # =========================================================================
+
+    def memory_save(self, focus: str = "", status: str = "", decided: Optional[List[str]] = None, pending: Optional[List[str]] = None) -> Dict[str, Any]:
+        """Save structured context memory."""
+        memory_file = self.config.get_memory_file()
+        
+        # Load existing if available
+        memory = ContextMemory()
+        if memory_file.exists():
+            try:
+                with open(memory_file, "r", encoding="utf-8") as f:
+                    memory = ContextMemory.from_dict(json.load(f))
+            except Exception:
+                pass
+
+        # Update fields
+        if focus: memory.focus = focus
+        if status: memory.status = status
+        if decided is not None: memory.decided = decided
+        if pending is not None: memory.pending = pending
+        memory.updated_at = datetime.now().isoformat()
+
+        # Save
+        with open(memory_file, "w", encoding="utf-8") as f:
+            json.dump(memory.to_dict(), f, indent=2, ensure_ascii=False)
+
+        return {"success": True, "memory": memory.to_dict()}
+
+    def memory_get(self) -> Dict[str, Any]:
+        """Retrieve structured context memory."""
+        memory_file = self.config.get_memory_file()
+        if not memory_file.exists():
+            return {"success": False, "error": "No memory file found"}
+
+        try:
+            with open(memory_file, "r", encoding="utf-8") as f:
+                memory = ContextMemory.from_dict(json.load(f))
+            return {"success": True, "memory": memory.to_dict()}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
     
     # =========================================================================
     # GOVERNANCE INTEGRATION (Phase 5 - Three-Tier System)
@@ -1824,6 +1888,18 @@ Examples:
     # suggest-lessons
     subparsers.add_parser("suggest-lessons", help="Get auto-learning suggestions")
     
+    # === MEMORY COMMANDS ===
+    
+    # memory-save
+    ms_parser = subparsers.add_parser("memory-save", help="Save structured session memory")
+    ms_parser.add_argument("--focus", type=str, help="Current focus")
+    ms_parser.add_argument("--status", type=str, help="Current status")
+    ms_parser.add_argument("--decided", type=str, help="Semicolon-separated decisions")
+    ms_parser.add_argument("--pending", type=str, help="Semicolon-separated pending tasks")
+
+    # memory-get
+    subparsers.add_parser("memory-get", help="Get structured session memory")
+    
     # === GOVERNANCE COMMANDS ===
     
     # governance-inject
@@ -1929,6 +2005,19 @@ Examples:
         result = wisdom_extractor.analyze_session()
     elif args.command == "suggest-lessons":
         result = wisdom_extractor.suggest_lessons()
+    
+    # Memory commands
+    elif args.command == "memory-save":
+        decided = [d.strip() for d in args.decided.split(";")] if args.decided else None
+        pending = [p.strip() for p in args.pending.split(";")] if args.pending else None
+        result = sdk.memory_save(
+            focus=args.focus,
+            status=args.status,
+            decided=decided,
+            pending=pending
+        )
+    elif args.command == "memory-get":
+        result = sdk.memory_get()
     
     # Governance commands
     elif args.command == "governance-inject":
