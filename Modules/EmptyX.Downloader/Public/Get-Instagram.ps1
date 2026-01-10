@@ -110,9 +110,12 @@ function Get-Instagram {
             return
         }
 
-        # Display header
-        $IconCamera = [char]0xF030  # nf-fa-camera
-        Write-DLHeader -Title "Instagram Download" -Subtitle "@$Username" -Icon $IconCamera
+        # Minimal header (Clean Design - no clutter)
+        Write-Host ""
+        $IconIG = [char]0xF16D  # nf-fa-instagram
+        Write-Host "  $IconIG " -NoNewline -ForegroundColor Magenta
+        Write-Host "@$Username" -ForegroundColor White
+        Write-Host ""
 
         # Check for duplicates in history
         if (-not $Force) {
@@ -144,12 +147,9 @@ function Get-Instagram {
         # Determine output path (Helper from IGHelpers.ps1)
         $OutputPath = Get-IGOutputPath -Username $Username -BasePath $Output
 
-        # Display metadata
-        Write-DLMetadata -Title "Profile: @$Username" `
-            -Channel "Instagram" `
-            -Duration "Bulk Download" `
-            -Quality "Original" `
-            -OutputPath $OutputPath
+        # Verbose-only metadata (not shown by default)
+        Write-Verbose "[Instagram] Output: $OutputPath"
+        Write-Verbose "[Instagram] Quality: Original"
 
         # Execute download (Engine from InstagramEngine.ps1)
         # Note: We don't verify 'Invoke-IGDownload' exists because module load ensures it.
@@ -169,31 +169,27 @@ function Get-Instagram {
         $DurationStr = "{0:mm}m {0:ss}s" -f $Duration
 
         if ($Result.Success) {
-            # ... (Existing success logic) ...
-
-            # Sort files (Optional)
+            # Sort files (Optional, silent)
             if (-not $NoSort) {
                 if (Get-Command "Sort-IGDownload" -ErrorAction SilentlyContinue) {
                     try {
                         $SortStats = Sort-IGDownload -Path $OutputPath
-
-                        if (Get-Command "Get-IGSortReport" -ErrorAction SilentlyContinue) {
-                            Get-IGSortReport -Stats $SortStats -Path $OutputPath
-                        }
+                        Write-Verbose "[Instagram] Sorted: $($SortStats.Videos) videos, $($SortStats.Photos) photos"
                     }
                     catch {
-                        Write-Warning "Sorting failed: $_"
+                        Write-Verbose "Sorting failed: $_"
                     }
                 }
             }
 
-            # Count downloaded files
+            # Count downloaded files and calculate total size
             $DownloadedFiles = Get-ChildItem -Path $OutputPath -Recurse -File -ErrorAction SilentlyContinue
             $FileCount = if ($DownloadedFiles) { $DownloadedFiles.Count } else { 0 }
+            $TotalSize = if ($DownloadedFiles) { ($DownloadedFiles | Measure-Object -Property Length -Sum).Sum } else { 0 }
 
-            # Record in history
+            # Record in history (suppress output)
             if (-not $NoHistory) {
-                Add-DLHistoryRecord -Platform "Instagram" -VideoId $Username `
+                $null = Add-DLHistoryRecord -Platform "Instagram" -VideoId $Username `
                     -Url "https://www.instagram.com/$Username/" `
                     -Title "@$Username Profile" -FilePath $OutputPath -Metadata @{
                     FileCount = $FileCount
@@ -202,8 +198,8 @@ function Get-Instagram {
                 }
             }
 
-            # Success message
-            Write-DLComplete -FilePath $OutputPath -Duration $DurationStr
+            # Success message with trophy celebration
+            Write-DLComplete -FilePath $OutputPath -FileCount $FileCount -TotalSize $TotalSize -Duration $DurationStr
 
             if ($PassThru) {
                 Write-Output $Result

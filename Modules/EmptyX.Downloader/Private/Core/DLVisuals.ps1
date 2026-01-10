@@ -32,6 +32,267 @@ function Test-SpinnerAvailable {
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
+# WRITE-DLPHASE :: Visual Phase Pipeline Indicator (In-Place Update)
+# ─────────────────────────────────────────────────────────────────────────────
+# Static variable to track if we ever printed the phase (for final newline)
+$Script:DLPhaseActive = $false
+
+function Write-DLPhase {
+    <#
+    .SYNOPSIS
+        Displays a visual phase pipeline showing current download stage.
+    .DESCRIPTION
+        Renders a horizontal pipeline with 5 stages: Init, Scan, Download, Sort, Done.
+        Updates in-place using carriage return for clean single-line display.
+    .PARAMETER CurrentPhase
+        The current active phase in the download process.
+    .PARAMETER FinalizePhase
+        If set, moves to a new line after displaying (for final Done state).
+    .EXAMPLE
+        Write-DLPhase -CurrentPhase "Download"
+        # Displays: ● Init ─ ● Scan ─ ◐ Download ─ ○ Sort ─ ○ Done
+    #>
+    param(
+        [Parameter(Mandatory)]
+        [ValidateSet("Init", "Scan", "Download", "Sort", "Done")]
+        [string]$CurrentPhase,
+        
+        [switch]$FinalizePhase
+    )
+
+    # Phase definitions with order
+    $Phases = @("Init", "Scan", "Download", "Sort", "Done")
+    $CurrentIndex = $Phases.IndexOf($CurrentPhase)
+
+    # Icons: ● = complete, ◐ = active, ○ = pending
+    $IconComplete = [char]0x25CF  # ●
+    $IconActive = [char]0x25D0  # ◐  
+    $IconPending = [char]0x25CB  # ○
+
+    # Build phase string
+    $PhaseDisplay = [System.Collections.Generic.List[string]]::new()
+    
+    for ($i = 0; $i -lt $Phases.Count; $i++) {
+        $Phase = $Phases[$i]
+        if ($i -lt $CurrentIndex) {
+            # Completed
+            $PhaseDisplay.Add("$IconComplete $Phase")
+        }
+        elseif ($i -eq $CurrentIndex) {
+            # Active
+            $PhaseDisplay.Add("$IconActive $Phase")
+        }
+        else {
+            # Pending
+            $PhaseDisplay.Add("$IconPending $Phase")
+        }
+    }
+
+    $PipelineText = "     " + ($PhaseDisplay -join " ─ ")
+
+    # Colors
+    $G = Get-SereneColor "Gray"
+    $C = Get-SereneColor "Cyan"
+    $Y = Get-SereneColor "Yellow"
+    $R = Get-SereneColor "Reset"
+    
+    # Highlight active phase in yellow
+    $DisplayText = $PipelineText -replace "($IconActive [A-Za-z]+)", ($Y + '$1' + $G)
+    
+    # Update in-place OR finalize
+    if ($CurrentPhase -eq "Done" -or $FinalizePhase) {
+        # Final phase: print and move to new line
+        Write-Host ($G + $DisplayText + $R)
+        $Script:DLPhaseActive = $false
+    }
+    else {
+        # In-place update (don't print newline)
+        if ($Script:DLPhaseActive) {
+            Write-Host "`r$G$DisplayText$R" -NoNewline
+        }
+        else {
+            Write-Host "$G$DisplayText$R" -NoNewline
+            $Script:DLPhaseActive = $true
+        }
+    }
+}
+
+# ─────────────────────────────────────────────────────────────────────────────
+# WRITE-DLPROGRESSBAR :: Live Download Progress Display
+# ─────────────────────────────────────────────────────────────────────────────
+function Write-DLProgressBar {
+    <#
+    .SYNOPSIS
+        Displays a live progress bar for download operations.
+    .DESCRIPTION
+        Shows real-time progress with file count, optional total, elapsed time,
+        and a visual progress bar. Updates in-place using carriage return.
+    .PARAMETER Current
+        Current number of files downloaded.
+    .PARAMETER Total
+        Total files expected (if known). If 0 or not specified, shows indeterminate mode.
+    .PARAMETER Message
+        Label for the progress (e.g., "@username").
+    .PARAMETER ElapsedSeconds
+        Elapsed time in seconds for speed calculation.
+    .PARAMETER LastFile
+        Name of the last downloaded file (optional ticker display).
+    .EXAMPLE
+        Write-DLProgressBar -Current 12 -Total 48 -Message "@user" -ElapsedSeconds 120
+        # Displays: @user  ████████░░░░░░░░  12/48  ~0.1 files/s
+    #>
+    param(
+        [Parameter(Mandatory)]
+        [int]$Current,
+        
+        [int]$Total = 0,
+        
+        [string]$Message = "Downloading",
+        
+        [int]$ElapsedSeconds = 0,
+        
+        [string]$LastFile
+    )
+
+    # Progress bar characters
+    $BarFill = [char]0x2588  # █
+    $BarEmpty = [char]0x2591  # ░
+    $BarWidth = 16
+
+    # Calculate progress
+    $Percent = if ($Total -gt 0) { [math]::Min(100, [math]::Round(($Current / $Total) * 100)) } else { 0 }
+    $FilledWidth = if ($Total -gt 0) { [int][math]::Floor(($Percent / 100) * $BarWidth) } else { 0 }
+    $EmptyWidth = [int]($BarWidth - $FilledWidth)
+
+    # Build bar (cast to string for multiplication)
+    $Bar = ([string]$BarFill * $FilledWidth) + ([string]$BarEmpty * $EmptyWidth)
+
+    # Speed calculation
+    $SpeedStr = ""
+    if ($ElapsedSeconds -gt 0 -and $Current -gt 0) {
+        $FilesPerSec = $Current / $ElapsedSeconds
+        if ($FilesPerSec -ge 1) {
+            $SpeedStr = "{0:N1} f/s" -f $FilesPerSec
+        }
+        else {
+            $SpeedStr = "{0:N1} f/min" -f ($FilesPerSec * 60)
+        }
+    }
+
+    # Count display
+    $CountStr = if ($Total -gt 0) { "$Current/$Total" } else { "$Current files" }
+
+    # Elapsed time display
+    $TimeStr = ""
+    if ($ElapsedSeconds -gt 0) {
+        $ElapsedSpan = [timespan]::FromSeconds($ElapsedSeconds)
+        $TimeStr = "{0:mm}:{0:ss}" -f $ElapsedSpan
+    }
+
+    if (Test-EXVSAvailable) {
+        # Build status line
+        $Status = "$Message  $Bar  $CountStr"
+        if ($SpeedStr) { $Status += "  $SpeedStr" }
+        if ($TimeStr) { $Status += "  $TimeStr" }
+        
+        # Use carriage return for in-place update
+        Write-Host "`r$Status" -NoNewline
+    }
+    else {
+        # Fallback: Overwrite current line with carriage return
+        $C = Get-SereneColor "Cyan"
+        $G = Get-SereneColor "Green"
+        $Gr = Get-SereneColor "Gray"
+        $R = Get-SereneColor "Reset"
+
+        $Line = "$C$Message$R  $G$Bar$R  $Gr$CountStr$R"
+        if ($SpeedStr) { $Line += "  $Gr$SpeedStr$R" }
+        if ($TimeStr) { $Line += "  $Gr$TimeStr$R" }
+
+        # Carriage return for in-place update (only works in interactive terminal)
+        Write-Host "`r$Line" -NoNewline
+    }
+}
+
+# ─────────────────────────────────────────────────────────────────────────────
+# WRITE-DLPROGRESSCOMPLETE :: Finalize Progress (New Line)
+# ─────────────────────────────────────────────────────────────────────────────
+function Write-DLProgressComplete {
+    <#
+    .SYNOPSIS
+        Finalizes progress bar by writing a newline.
+    #>
+    Write-Host ""  # Move to new line after progress updates
+}
+
+# ─────────────────────────────────────────────────────────────────────────────
+# WRITE-DLFILETICKER :: Live File Name Ticker Display
+# ─────────────────────────────────────────────────────────────────────────────
+function Write-DLFileTicker {
+    <#
+    .SYNOPSIS
+        Displays a scrolling ticker of recently downloaded files.
+    .DESCRIPTION
+        Shows the last 3 completed files with checkmarks and the current file
+        being downloaded with an arrow indicator.
+    .PARAMETER CompletedFiles
+        Array of completed file names.
+    .PARAMETER CurrentFile
+        Name of the file currently being downloaded (optional).
+    .EXAMPLE
+        Write-DLFileTicker -CompletedFiles @("photo1.jpg", "video1.mp4") -CurrentFile "story_03.mp4"
+        # Displays: ✓ photo1.jpg  ✓ video1.mp4  → story_03.mp4...
+    #>
+    param(
+        [string[]]$CompletedFiles,
+        [string]$CurrentFile
+    )
+
+    # Icons
+    $IconCheck = [char]0x2713   # ✓
+    $IconArrow = [char]0x2192   # →
+
+    # Take last 3 completed files
+    $RecentFiles = if ($CompletedFiles.Count -gt 3) {
+        $CompletedFiles[-3..-1]
+    }
+    else {
+        $CompletedFiles
+    }
+
+    # Build ticker string
+    $Ticker = [System.Collections.Generic.List[string]]::new()
+    
+    foreach ($File in $RecentFiles) {
+        # Truncate long filenames
+        $DisplayName = if ($File.Length -gt 20) { $File.Substring(0, 17) + "..." } else { $File }
+        $Ticker.Add("$IconCheck $DisplayName")
+    }
+
+    if ($CurrentFile) {
+        $DisplayName = if ($CurrentFile.Length -gt 20) { $CurrentFile.Substring(0, 17) + "..." } else { $CurrentFile }
+        $Ticker.Add("$IconArrow $DisplayName...")
+    }
+
+    $TickerText = $Ticker -join "  "
+
+    if (Test-EXVSAvailable) {
+        # Use carriage return for in-place update
+        Write-Host "`r$TickerText" -NoNewline
+    }
+    else {
+        # Fallback with ANSI colors
+        $G = Get-SereneColor "Green"
+        $C = Get-SereneColor "Cyan"
+        $Gr = Get-SereneColor "Gray"
+        $R = Get-SereneColor "Reset"
+
+        $Line = $Gr + $TickerText + $R
+        Write-Host "`r$Line" -NoNewline
+    }
+}
+
+# ─────────────────────────────────────────────────────────────────────────────
 # WRITE-DLACTIVITY :: Activity Indicator for External Processes
 # ─────────────────────────────────────────────────────────────────────────────
 function Write-DLActivity {
@@ -231,35 +492,98 @@ function Write-DLMetadata {
 # WRITE-DLCOMPLETE :: Success Summary
 # ─────────────────────────────────────────────────────────────────────────────
 function Write-DLComplete {
+    <#
+    .SYNOPSIS
+        Displays a trophy-style completion summary after download.
+    .DESCRIPTION
+        Enhanced completion display with file count, size, duration, and speed statistics.
+        Shows a celebration box that makes the user feel accomplished.
+    .PARAMETER FilePath
+        Path to the download folder or file.
+    .PARAMETER FileCount
+        Number of files downloaded.
+    .PARAMETER TotalSize
+        Total size downloaded in bytes (will be formatted automatically).
+    .PARAMETER Duration
+        Duration string (e.g., "04m 32s").
+    .PARAMETER DownloadSpeed
+        Speed string (e.g., "2.3 MB/s") or calculated from TotalSize and Duration.
+    #>
     param(
         [Parameter(Mandatory)][string]$FilePath,
-        [string]$FileSize,
-        [string]$Duration
+        [int]$FileCount,
+        [long]$TotalSize,
+        [string]$Duration,
+        [string]$DownloadSpeed
     )
 
-    $IconCheck = [char]0xF058 # nf-fa-check_circle
-    $IconFolder = [char]0xF07B # nf-fa-folder
-    $IconBox = [char]0xF487 # nf-oct-package
-    $IconClock = [char]0xF017 # nf-fa-clock_o
+    # Icons
+    $IconTrophy = [char]0xF091  # nf-fa-trophy
+    $IconFolder = [char]0xF07B  # nf-fa-folder
+    $IconFiles = [char]0xF0C5  # nf-fa-files_o
+    $IconBox = [char]0xF487  # nf-oct-package
+    $IconClock = [char]0xF017  # nf-fa-clock_o
+    $IconSpeed = [char]0xF201  # nf-fa-line_chart (speed indicator)
+
+    # Format file size if provided  
+    $SizeStr = ""
+    if ($TotalSize -gt 0) {
+        if ($TotalSize -ge 1GB) {
+            $SizeStr = "{0:N2} GB" -f ($TotalSize / 1GB)
+        }
+        elseif ($TotalSize -ge 1MB) {
+            $SizeStr = "{0:N1} MB" -f ($TotalSize / 1MB)
+        }
+        else {
+            $SizeStr = "{0:N0} KB" -f ($TotalSize / 1KB)
+        }
+    }
 
     if (Test-EXVSAvailable) {
-        $Content = @("$IconFolder $FilePath")
-        if ($FileSize) { $Content += "$IconBox Size: $FileSize" }
-        if ($Duration) { $Content += "$IconClock Time: $Duration" }
+        # Build content array for trophy box
+        $Content = @()
+        $Content += "$IconFolder $FilePath"
+        
+        # Stats line with available data
+        $StatsLine = @()
+        if ($FileCount -gt 0) { $StatsLine += "$IconFiles $FileCount files" }
+        if ($SizeStr) { $StatsLine += "$IconBox $SizeStr" }
+        if ($Duration) { $StatsLine += "$IconClock $Duration" }
+        if ($DownloadSpeed) { $StatsLine += "$IconSpeed $DownloadSpeed" }
+        
+        if ($StatsLine.Count -gt 0) {
+            $Content += ($StatsLine -join "  │  ")
+        }
 
-        Write-SereneBox -Title "Download Complete" -Content $Content -Icon $IconCheck -Style "green"
+        Write-SereneBox -Title "$IconTrophy Download Complete!" -Content $Content -Style "green"
     }
     else {
+        # Fallback with ANSI colors
         $G = Get-SereneColor "Green"
         $C = Get-SereneColor "Cyan"
         $Gr = Get-SereneColor "Gray"
         $R = Get-SereneColor "Reset"
 
         Write-Host ""
-        Write-Host ($G + $IconCheck + " Download complete!" + $R)
-        Write-Host ("   " + $IconFolder + " " + $C + $FilePath + $R)
-        if ($FileSize) { Write-Host ("   " + $IconBox + " " + $Gr + $FileSize + $R) }
-        if ($Duration) { Write-Host ("   " + $IconClock + " " + $Gr + $Duration + $R) }
+        Write-Host ($G + "╔═══════════════════════════════════════════════════════════════╗" + $R)
+        Write-Host ($G + "║  $IconTrophy  DOWNLOAD COMPLETE!                                    ║" + $R)
+        Write-Host ($G + "╠═══════════════════════════════════════════════════════════════╣" + $R)
+        Write-Host ($G + "║  " + $R + "$IconFolder " + $C + $FilePath.PadRight(55) + $G + "  ║" + $R)
+        
+        # Stats row
+        $Stats = @()
+        if ($FileCount -gt 0) { $Stats += "$IconFiles $FileCount files" }
+        if ($SizeStr) { $Stats += "$IconBox $SizeStr" }
+        if ($Duration) { $Stats += "$IconClock $Duration" }
+        if ($DownloadSpeed) { $Stats += "$IconSpeed $DownloadSpeed" }
+        
+        if ($Stats.Count -gt 0) {
+            $StatsRow = ($Stats -join "  │  ")
+            Write-Host ($G + "║  " + $Gr + $StatsRow.PadRight(59) + $G + "  ║" + $R)
+        }
+        
+        Write-Host ($G + "╚═══════════════════════════════════════════════════════════════╝" + $R)
+        Write-Host ""
     }
 }
 

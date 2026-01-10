@@ -74,7 +74,9 @@
         'Get-SerenePaletteList',
 
         # Export (Phase 6)
-        'Export-EXVSScreenshot'
+        'Export-EXVSScreenshot',
+        'Test-EXVSHealth',
+        'Show-SereneDemo'
     )
     
     AliasesToExport   = @(

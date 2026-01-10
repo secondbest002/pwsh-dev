@@ -2,11 +2,30 @@ import requests
 from parsel import Selector
 import argparse
 import os
-from tqdm import tqdm
+from rich.progress import Progress, SpinnerColumn, BarColumn, TextColumn, DownloadColumn, TransferSpeedColumn, TimeRemainingColumn
+from rich.console import Console
+from rich.theme import Theme
+from rich.panel import Panel
+from rich.live import Live
 from concurrent import futures
 import re
 import json
 import jmespath
+import time as time_module
+from dataclasses import dataclass, field
+from rich import box
+
+# -----------------------------------------------------------------------------
+# EXVS THEME & CONSOLE SETUP
+# -----------------------------------------------------------------------------
+custom_theme = Theme({
+    "info": "dim cyan",
+    "warning": "magenta",
+    "error": "bold red",
+    "success": "green"
+})
+# Disable legacy Windows mode to use VT100 sequences with proper Unicode
+console = Console(theme=custom_theme, legacy_windows=False)
 
 parser = argparse.ArgumentParser(description="Multitok: A simple script that downloads TikTok videos concurrently.")
 watermark_group = parser.add_mutually_exclusive_group()
@@ -25,6 +44,48 @@ headers = {
 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/58.0.3029.110 Safari/537.3'
 }
 
+# Global Progress Manager (EXVS Style)
+# We use a single global progress instance to manage concurrent tasks cleanly.
+progress = Progress(
+    SpinnerColumn(spinner_name="dots", style="bold cyan"),
+    TextColumn("[bold blue]{task.description}"),
+    BarColumn(bar_width=30, style="dim white", complete_style="green", finished_style="bold green"),
+    DownloadColumn(),
+    TextColumn(" "),
+    TransferSpeedColumn(),
+    TextColumn(" "),
+    TimeRemainingColumn(),
+    console=console,
+    transient=False, # Keep inside panel
+    expand=True      # Fill the panel width
+)
+
+# -----------------------------------------------------------------------------
+# DOWNLOAD STATISTICS TRACKER
+# -----------------------------------------------------------------------------
+@dataclass
+class DownloadStats:
+    """Track download progress for summary display."""
+    files_downloaded: int = 0
+    bytes_transferred: int = 0
+    files_skipped: int = 0
+    files_failed: int = 0
+    start_time: float = field(default_factory=time_module.time)
+    
+    def elapsed(self) -> float:
+        return time_module.time() - self.start_time
+    
+    def to_json(self) -> str:
+        return json.dumps({
+            "downloaded": self.files_downloaded,
+            "skipped": self.files_skipped,
+            "failed": self.files_failed,
+            "bytes": self.bytes_transferred,
+            "seconds": round(self.elapsed(), 1)
+        })
+
+stats = DownloadStats()
+
 def extract_video_id(url):
     if 'vm.tiktok.com' in url:
         response = requests.get(url, headers=headers)
@@ -34,11 +95,15 @@ def extract_video_id(url):
     content_type_pattern = r"/(video|photo)/(\d+)"
 
     username_match = re.search(username_pattern, url)
+    if not username_match:
+        # Fallback or error handling if pattern fails (e.g. redirect URL invalid)
+        return "Unknown", "00000", "video"
+        
     username = username_match.group(0)
 
     content_type_match = re.search(content_type_pattern, url)
-    content_type = content_type_match.group(1)
-    video_id = content_type_match.group(2)
+    content_type = content_type_match.group(1) if content_type_match else "video"
+    video_id = content_type_match.group(2) if content_type_match else "00000"
 
     return username, video_id, content_type
 
@@ -46,28 +111,31 @@ def extract_video_id(url):
 def extract_metadata(url):
     response = requests.get(url, headers=headers)
     html = Selector(response.text)
-    account_data = json.loads(html.xpath('//*[@id="__UNIVERSAL_DATA_FOR_REHYDRATION__"]/text()').get())
-    data = account_data["__DEFAULT_SCOPE__"]["webapp.video-detail"]["itemInfo"]["itemStruct"]
-
-    #print(data)
-
-    expression = """
-    {
-        id: id,
-        description: desc,
-        createTime: createTime,
-        video: video.{height: height, width: width, duration: duration, ratio: ratio, bitrate: bitrate, format: format, codecType: codecType, definition: definition},
-        author: author.{id: id, uniqueId: uniqueId, nickname: nickname, signature: signature},
-        music: music.{id: id, title: title, authorName: authorName, duration: duration},
-        stats: stats,
-        suggestedWords: suggestedWords,
-        diversificationLabels: diversificationLabels,
-        contents: contents[].{textExtra: textExtra[].{hashtagName: hashtagName}}
-    }
-    """
-
-    parsed_data = jmespath.search(expression, data)
-    return parsed_data
+    try:
+        data_text = html.xpath('//*[@id="__UNIVERSAL_DATA_FOR_REHYDRATION__"]/text()').get()
+        if not data_text:
+             return {}
+        account_data = json.loads(data_text)
+        data = account_data["__DEFAULT_SCOPE__"]["webapp.video-detail"]["itemInfo"]["itemStruct"]
+        
+        expression = """
+        {
+            id: id,
+            description: desc,
+            createTime: createTime,
+            video: video.{height: height, width: width, duration: duration, ratio: ratio, bitrate: bitrate, format: format, codecType: codecType, definition: definition},
+            author: author.{id: id, uniqueId: uniqueId, nickname: nickname, signature: signature},
+            music: music.{id: id, title: title, authorName: authorName, duration: duration},
+            stats: stats,
+            suggestedWords: suggestedWords,
+            diversificationLabels: diversificationLabels,
+            contents: contents[].{textExtra: textExtra[].{hashtagName: hashtagName}}
+        }
+        """
+        parsed_data = jmespath.search(expression, data)
+        return parsed_data
+    except Exception:
+        return {}
 
 
 def downloader(file_name, link, response, extension):
@@ -81,24 +149,42 @@ def downloader(file_name, link, response, extension):
         folder_name = os.path.join(args.output_dir, username)
         if not os.path.exists(folder_name):
             os.makedirs(folder_name)
-            print(f"Folder created: {folder_name}\n")
+            # EXVS: Serene logging handled by main process, avoid clutter here
+            # console.log(f"Folder created: {folder_name}")
 
     file_path = os.path.join(folder_name, f"{file_name}.{extension}")
     
     if os.path.exists(file_path) and args.skip_existing:
-        print(f"\033[93mSkipping\033[0m: {file_name}.{extension} (already exists)")
-        return
+        # EXVS: Track skip + subtle log
+        stats.files_skipped += 1
+        return  # Silent skip for cleaner output
 
-    with open(file_path, 'wb') as file, tqdm(
-        total=file_size,
-        unit='iB',
-        unit_scale=True,
-        unit_divisor=1024,
-        bar_format='{percentage:3.0f}%|{bar:20}{r_bar}{desc}', colour='green', desc=f"[{file_name}]"
-    ) as progress_bar:
-        for data in response.iter_content(chunk_size=1024):
-            size = file.write(data)
-            progress_bar.update(size)
+    # EXVS: Add task to the shared progress instance
+    # " " (cloud download) icon
+    # Shorten filename for display (e.g. username_ID -> ID... or just username)
+    # We'll use just the ID if we can parse it, or truncate
+    display_name = file_name
+    if len(display_name) > 25:
+        display_name = display_name[:12] + "..." + display_name[-8:]
+        
+    task_id = progress.add_task(f" {display_name}", total=file_size)
+    
+    try:
+        with open(file_path, 'wb') as file:
+            for data in response.iter_content(chunk_size=1024):
+                size = file.write(data)
+                progress.update(task_id, advance=size)
+        # Track successful download
+        stats.files_downloaded += 1
+        stats.bytes_transferred += file_size
+    except Exception as e:
+        stats.files_failed += 1
+        console.print(f" [bold red][/] Error downloading {file_name}: {e}")
+    finally:
+        # Ensure task is marked complete or removed to free up UI space if needed, 
+        # but transient=False keeps it. We might want to clear it if strict serentity needed.
+        # For now, keeping history is good.
+        pass
 
     if args.save_metadata and content_type != "photo":
         if args.no_folders:
@@ -152,7 +238,23 @@ def download_v3(link):
 
             if content_type == "video":
                 download_link_index = 2 if args.watermark else 0
-                download_link = selector.css('div.tk-down-link a::attr(href)').getall()[download_link_index]
+                download_links_list = selector.css('div.tk-down-link a::attr(href)').getall()
+                
+                # 󰅚 SAFETY: Validate link list before accessing index (Lesson 018)
+                if not download_links_list or len(download_links_list) <= download_link_index:
+                    stats.files_failed += 1
+                    console.print(f"  [dim red]󰅚[/] [dim]No download links found: {link[:50]}...[/]")
+                    with open("errors.txt", 'a') as f:
+                        f.write(f"{link}\n")
+                    return
+                
+                download_link = download_links_list[download_link_index]
+                if not download_link or not str(download_link).startswith("http"):
+                    stats.files_failed += 1
+                    console.print(f"  [dim red]󰅚[/] [dim]Invalid download URL: {link[:50]}...[/]")
+                    with open("errors.txt", 'a') as f:
+                        f.write(f"{link}\n")
+                    return
 
                 response = s.get(download_link, stream=True, headers=headers)
 
@@ -165,7 +267,7 @@ def download_v3(link):
                     downloader(f"{file_name}_{index}", link, response, extension="jpeg")
 
         except Exception as e:
-            print(f"\033[91merror\033[0m: {link} - {str(e)}")
+            console.print(f" [bold red][/] Error: {link} - {str(e)}")
             with open("errors.txt", 'a') as error_file:
                 error_file.write(link + "\n")
 
@@ -208,6 +310,14 @@ def download_v2(link):
 
                 download_link = watermark if args.watermark else no_watermark
 
+                # 󰅚 SAFETY: Validate link before attempting download (Lesson 018)
+                if not download_link or not str(download_link).startswith("http"):
+                    stats.files_failed += 1
+                    console.print(f"  [dim red]󰅚[/] [dim]Link extraction failed: {link[:50]}...[/]")
+                    with open("errors.txt", 'a') as f:
+                        f.write(f"{link}\n")
+                    return
+
                 response = s.get(download_link, stream=True, headers=headers)
 
                 downloader(file_name, link, response, extension="mp4")
@@ -219,7 +329,7 @@ def download_v2(link):
                     downloader(f"{file_name}_{index}", link, response, extension="jpeg")
 
         except Exception as e:
-            print(f"\033[91merror\033[0m: {link} - {str(e)}")
+            console.print(f" [bold red][/] Error: {link} - {str(e)}")
             with open("errors.txt", 'a') as error_file:
                 error_file.write(link + "\n")
 
@@ -250,7 +360,23 @@ def download_v1(link):
 
             if content_type == "video":
                 download_link_index = 2 if args.watermark else 0
-                download_link = selector.css('.downtmate-right.is-desktop-only.right a::attr(href)').getall()[download_link_index]
+                download_links_list = selector.css('.downtmate-right.is-desktop-only.right a::attr(href)').getall()
+                
+                # 󰅚 SAFETY: Validate link list before accessing index (Lesson 018)
+                if not download_links_list or len(download_links_list) <= download_link_index:
+                    stats.files_failed += 1
+                    console.print(f"  [dim red]󰅚[/] [dim]No download links found: {link[:50]}...[/]")
+                    with open("errors.txt", 'a') as f:
+                        f.write(f"{link}\n")
+                    return
+                
+                download_link = download_links_list[download_link_index]
+                if not download_link or not str(download_link).startswith("http"):
+                    stats.files_failed += 1
+                    console.print(f"  [dim red]󰅚[/] [dim]Invalid download URL: {link[:50]}...[/]")
+                    with open("errors.txt", 'a') as f:
+                        f.write(f"{link}\n")
+                    return
 
                 response = s.get(download_link, stream=True, headers=headers)
 
@@ -263,15 +389,18 @@ def download_v1(link):
                     downloader(f"{file_name}_{index}", link, response, extension="jpeg")
 
         except Exception:
-            print(f"\033[91merror\033[0m: {link}")
+            console.print(f" [bold red][/] Error: {link}")
             with open("errors.txt", 'a') as error_file:
                 error_file.write(link + "\n")
 
 
 if __name__ == "__main__":
-    with open(args.links, "r") as links:
-        tiktok_links = links.read().strip().split("\n")
+    with open(args.links, "r", encoding="utf-8-sig") as links:
+        content = links.read().strip()
+        tiktok_links = [l.strip() for l in content.split("\n") if l.strip()]
 
+    total_links = len(tiktok_links)
+    
     download_functions = {
         'v1': download_v1,
         'v2': download_v2,
@@ -281,5 +410,45 @@ if __name__ == "__main__":
     download_function = download_functions.get(args.api_version)
 
     if download_function:
-        with futures.ThreadPoolExecutor(max_workers=args.workers) as executor:
-            executor.map(download_function, tiktok_links)
+        # EXVS: Serene Panel Wrapper with dynamic title
+        progress_panel = Panel(
+            progress, 
+            title=f" [bold cyan]󰇇 Harvest Active[/] · [dim]{total_links} queued[/]", 
+            border_style="dim white",
+            padding=(1, 2),
+            box=box.ROUNDED
+        )
+        
+        # Reduced refresh rate (4 fps) for smoother subprocess output
+        with Live(progress_panel, console=console, refresh_per_second=4, transient=True):
+            with futures.ThreadPoolExecutor(max_workers=args.workers) as executor:
+                executor.map(download_function, tiktok_links)
+        
+        # ─────────────────────────────────────────────────────────────────────
+        # EXVS: Breathable Summary Panel
+        # ─────────────────────────────────────────────────────────────────────
+        console.print()  # Breathing room
+        
+        # Calculate human-readable size
+        size_mb = stats.bytes_transferred / 1024 / 1024
+        size_display = f"{size_mb:.1f} MB" if size_mb < 1024 else f"{size_mb/1024:.2f} GB"
+        
+        # Build summary content
+        summary_lines = [
+            f"  [text]Downloaded[/]   [bold success]{stats.files_downloaded}[/] files",
+            f"  [text]Total Size[/]   [bold accent]{size_display}[/]",
+            f"  [text]Skipped[/]      [dim muted]{stats.files_skipped}[/] (existed)",
+            f"  [text]Failed[/]       [dim warning]{stats.files_failed}[/]",
+            f"  [text]Duration[/]     [dim muted]{stats.elapsed():.0f}s[/]"
+        ]
+        
+        console.print(Panel(
+            "\n".join(summary_lines),
+            title=" [bold cyan]󰕮 Harvest Summary[/] ",
+            border_style="dim white",
+            padding=(1, 2),
+            box=box.ROUNDED
+        ))
+        
+        # Machine-readable output for PowerShell integration
+        print(f"__EXVS_STATS__:{stats.to_json()}")

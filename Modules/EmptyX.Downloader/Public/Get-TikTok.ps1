@@ -62,14 +62,23 @@
             New-Item -ItemType Directory -Path $Output -Force | Out-Null
         }
 
+        # Phase 1: Init
+        # Write-DLPhase -CurrentPhase "Init"
+
         # Dispatch to the Engine
         Write-SereneLog -Message "$(Get-EXGlyph 'Upload') Initializing Smart Harvest for @$TargetUser" -Style Info
 
         # Call the core engine
         try {
+            # Phase 2 & 3: Scan + Download (handled by engine)
+            # Write-DLPhase -CurrentPhase "Download"
+
             # Execute Download
             Invoke-TikTokDownload -Username $TargetUser -OutputPath $Output -Limit $Limit
             
+            # Phase 4: Sort (stitching)
+            # Write-DLPhase -CurrentPhase "Sort"
+
             # Post-Process: Stitching
             if ($Stitch) {
                 Write-SereneLog -Message "$(Get-EXGlyph 'Video') Stitching Mode Active..." -Style Muted
@@ -98,6 +107,34 @@
                 else {
                     Write-Warning "Join-MediaSegments not found. Skipping stitch."
                 }
+            }
+
+            # Phase 5: Done - EXVS Storage Summary
+            # Write-DLPhase -CurrentPhase "Done"
+            
+            # EXVS: Breathable storage breakdown
+            try {
+                $DownloadedFiles = Get-ChildItem -Path $Output -Recurse -File -ErrorAction SilentlyContinue
+                if ($DownloadedFiles -and $DownloadedFiles.Count -gt 0) {
+                    $TotalSize = ($DownloadedFiles | Measure-Object -Property Length -Sum).Sum
+                    $VideoCount = @($DownloadedFiles | Where-Object { $_.Extension -eq ".mp4" }).Count
+                    $PhotoCount = @($DownloadedFiles | Where-Object { $_.Extension -eq ".jpeg" -or $_.Extension -eq ".jpg" }).Count
+                    
+                    # Display breakdown if EXVS available
+                    if ((Get-Command Write-SereneBreakdown -ErrorAction SilentlyContinue) -and ($VideoCount + $PhotoCount) -gt 0) {
+                        Write-SereneBreakdown -Title "󰛊 Storage Breakdown" -Items @(
+                            @{ label = "Videos (.mp4)"; value = $VideoCount; total = $DownloadedFiles.Count; color = "accent" }
+                            @{ label = "Photos (.jpeg)"; value = $PhotoCount; total = $DownloadedFiles.Count; color = "success" }
+                        )
+                    }
+                    
+                    # Human-readable size
+                    $SizeDisplay = if ($TotalSize -gt 1GB) { "{0:N2} GB" -f ($TotalSize / 1GB) } 
+                                   else { "{0:N1} MB" -f ($TotalSize / 1MB) }
+                    Write-SereneLog -Message "󰛊 Total: $SizeDisplay ($($DownloadedFiles.Count) files in $Output)" -Style Muted
+                }
+            } catch {
+                # Headless-safe: Silent fallback if EXVS unavailable
             }
         }
         catch {

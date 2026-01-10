@@ -97,6 +97,9 @@ function Get-YouTube {
         $IsPlaylist = $ContentInfo.IsPlaylist
         $VideoId = $ContentInfo.Id
 
+        # Phase 1: Init
+        Write-DLPhase -CurrentPhase "Init"
+
         # Check history for duplicates
         if (-not $Force) {
             $ExistingRecord = Test-DLHistoryExists -Platform "YouTube" -VideoId $VideoId
@@ -123,6 +126,9 @@ function Get-YouTube {
                 }
             }
         }
+
+        # Phase 2: Scan (fetch metadata)
+        Write-DLPhase -CurrentPhase "Scan"
 
         # Get metadata first
         Write-DLProgress -Message "Fetching metadata..." -Type Fetching
@@ -199,6 +205,9 @@ function Get-YouTube {
                 ))
         }
 
+        # Phase 3: Download
+        Write-DLPhase -CurrentPhase "Download"
+
         # Execute download
         Write-DLProgress -Message "Downloading..." -Type Downloading
 
@@ -227,6 +236,9 @@ function Get-YouTube {
                     Quality  = $Quality
                 }
             }
+
+            # Phase 4 & 5: Sort + Done (single file, no sort needed)
+            Write-DLPhase -CurrentPhase "Done"
 
             # Success message
             Write-DLComplete -FilePath $FinalPath

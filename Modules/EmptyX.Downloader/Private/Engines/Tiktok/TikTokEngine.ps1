@@ -20,7 +20,12 @@ function Invoke-TikTokHarvest {
 
     $TikTokUrl = "https://www.tiktok.com/@$Username"
 
-    Write-SereneLog -Message "$(Get-EXGlyph 'Search') Scouting profile: @$Username..." -Style Info
+    # EXVS: Show spinner during discovery (pipe to Out-Null to prevent capture in return)
+    if (Get-Command Write-SereneSpinner -ErrorAction SilentlyContinue) {
+        Write-SereneSpinner -Message "󰕉 Scouting @$Username..." -Style "dots" -Duration 1 | Out-Null
+    } else {
+        Write-SereneLog -Message "$(Get-EXGlyph 'Search') Scouting profile: @$Username..." -Style Info
+    }
 
     # Use List[string] for dynamic argument building
     $YtDlpArgs = [System.Collections.Generic.List[string]]::new()
@@ -46,7 +51,8 @@ function Invoke-TikTokHarvest {
             return @()
         }
 
-        $FullUrls = $Ids | ForEach-Object { "https://www.tiktok.com/@$Username/video/$_" }
+        # FIX: Wrap in @() to ensure array even with single item (Lesson: PowerShell array coercion)
+        $FullUrls = @($Ids | ForEach-Object { "https://www.tiktok.com/@$Username/video/$_" })
         Write-SereneLog -Message "$(Get-EXGlyph 'Success') Scouted $($FullUrls.Count) posts." -Style Success
         return $FullUrls
     }
@@ -116,7 +122,8 @@ function Invoke-TikTokDownloadMultitok {
     $EngineDir = $PSScriptRoot
     $MultitokPath = Join-Path -Path $EngineDir -ChildPath "multitok.py"
     $LinksFile = Join-Path -Path $EngineDir -ChildPath "links_tmp.txt"
-    $Urls | Out-File -FilePath $LinksFile -Encoding utf8
+    # Use .NET writing to ensure consistent line handling and avoid char-splitting
+    [System.IO.File]::WriteAllLines($LinksFile, $Urls)
 
     # --no-folders is critical for us to control the structure via PowerShell
     # Use List[string] for dynamic argument building
@@ -144,6 +151,9 @@ function Invoke-TikTokDownloadMultitok {
     Write-SereneLog -Message "$(Get-EXGlyph 'Download') Harvester Active (Multitok)..." -Style Info
 
     try {
+        # Set UTF-8 encoding for Python subprocess to support NerdFont icons
+        $env:PYTHONIOENCODING = "utf-8"
+        
         # Direct invocation for live progress streaming
         python @MultiArgs
         $ExitCode = $LASTEXITCODE
@@ -215,7 +225,18 @@ function Invoke-TikTokDownload {
 
 
     # Step 1: Harvesting (Discovery)
-    $Urls = Invoke-TikTokHarvest -Username $Username -CookiesPath $CookiesPath -Limit $Limit
+    # Ensure array to prevent scalar string slicing issues
+    $HarvestResult = Invoke-TikTokHarvest -Username $Username -CookiesPath $CookiesPath -Limit $Limit
+    
+    # Force flat array (handle nested array from comma operator)
+    $Urls = @()
+    foreach ($item in $HarvestResult) {
+        if ($item -is [array]) {
+            $Urls += $item
+        } elseif ($item) {
+            $Urls += $item
+        }
+    }
 
     if ($Urls.Count -eq 0) { return }
 
@@ -224,20 +245,38 @@ function Invoke-TikTokDownload {
     $Total = $Urls.Count
     $Buckets = [Math]::Ceiling($Total / $BucketSize)
 
-    Write-SereneLog -Message "$(Get-EXGlyph 'Module') Splitting harvest into $Buckets buckets for safety..." -Style Info
-
     for ($i = 0; $i -lt $Total; $i += $BucketSize) {
-        $CurrentBucket = $Urls[$i..($i + $BucketSize - 1)]
-        $Progress = [Math]::Round(($i / $Total) * 100)
+        $EndIndex = [Math]::Min($i + $BucketSize - 1, $Total - 1)
+        
+        # Build bucket explicitly to avoid slicing issues
+        $CurrentBucket = [System.Collections.Generic.List[string]]::new()
+        for ($j = $i; $j -le $EndIndex; $j++) {
+            if (-not [string]::IsNullOrWhiteSpace($Urls[$j])) {
+                $CurrentBucket.Add($Urls[$j])
+            }
+        }
+        
+        # Validate bucket isn't empty before calling Multitok
+        if ($CurrentBucket.Count -eq 0) {
+            Write-SereneLog -Message "$(Get-EXGlyph 'Warning') Empty bucket, skipping..." -Style Warning
+            continue
+        }
+        
+        $BucketNum = [Math]::Floor($i / $BucketSize) + 1
 
-        Write-SereneLog -Message "$(Get-EXGlyph 'Download') Processing Bucket $(($i/$BucketSize)+1)/$Buckets ($Progress%)..." -Style Info
+        # EXVS: Progress indicator (only show if multiple buckets)
+        if ($Buckets -gt 1 -and (Get-Command Write-SereneProgress -ErrorAction SilentlyContinue)) {
+            Write-SereneProgress -Current $BucketNum -Total $Buckets -Label "$(Get-EXGlyph 'Download') Bucket $BucketNum of $Buckets" -Color "auto"
+        }
 
-        Invoke-TikTokDownloadMultitok -Urls $CurrentBucket -OutputPath $OutputPath -NoWatermark:$NoWatermark
+        Invoke-TikTokDownloadMultitok -Urls @($CurrentBucket) -OutputPath $OutputPath -NoWatermark:$NoWatermark
 
-        # Pause between buckets (Layer 2 Safety)
+        # Pause between buckets (Layer 2 Safety) with EXVS spinner
         if (($i + $BucketSize) -lt $Total) {
-            Write-SereneLog -Message "$(Get-EXGlyph 'Uptime') Breathing for 60s..." -Style Muted
-            Start-Sleep -Seconds 60
+            if (Get-Command Write-SereneSpinner -ErrorAction SilentlyContinue) {
+                Write-SereneSpinner -Message "$(Get-EXGlyph 'Uptime') Breathing (safety pause)..." -Style "pulse" -Duration 2
+            }
+            Start-Sleep -Seconds 58  # Spinner shows for 2s, total pause = 60s
         }
     }
 

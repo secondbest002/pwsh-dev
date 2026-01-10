@@ -80,22 +80,51 @@ function Invoke-IGDownloadGalleryDL {
 
     Write-Verbose "[Instagram] Executing: gallery-dl $($GalleryArgs -join ' ')"
 
-    # Visual Activity Indicator
-    if (Get-Command Write-DLActivity -ErrorAction SilentlyContinue) {
-        Write-DLActivity -Message "Downloading @$Username via gallery-dl..." -Type Downloading
-    }
-
-    # Ghost Protocol: Pre-Flight Nap
-    if (Get-Command Invoke-GhostNap -ErrorAction SilentlyContinue) {
-        Invoke-GhostNap -BaseSeconds 3 -Jitter 1
-    }
-
     $TmpOut = [System.IO.Path]::GetTempFileName()
     $TmpErr = [System.IO.Path]::GetTempFileName()
 
     try {
-        $Process = Start-Process -FilePath "gallery-dl" -ArgumentList $GalleryArgs -NoNewWindow -PassThru -Wait `
+        # Start gallery-dl asynchronously (completely silent, no activity message)
+        $Process = Start-Process -FilePath "gallery-dl" -ArgumentList $GalleryArgs -NoNewWindow -PassThru `
             -RedirectStandardOutput $TmpOut -RedirectStandardError $TmpErr
+
+        # Track progress while process runs
+        $StartTime = Get-Date
+        $LastFileCount = 0
+        $FileCountPattern = '\.(jpg|jpeg|png|gif|mp4|webp|heic)$'
+        
+        # Polling loop: update EXVS progress bar
+        while (-not $Process.HasExited) {
+            Start-Sleep -Milliseconds 500
+            
+            # Read current stdout to count downloaded files
+            $Output = Get-Content -Path $TmpOut -ErrorAction SilentlyContinue
+            if ($Output) {
+                # Count lines that mention media file extensions (gallery-dl output format)
+                $CurrentCount = ($Output | Where-Object { $_ -match $FileCountPattern }).Count
+                
+                if ($CurrentCount -ne $LastFileCount) {
+                    $Elapsed = [int]((Get-Date) - $StartTime).TotalSeconds
+                    
+                    # Use EXVS Write-SereneProgress if available (beautiful gradient bar)
+                    if (Get-Command Write-SereneProgress -ErrorAction SilentlyContinue) {
+                        # EXVS progress: Current, Total, Label only
+                        Write-SereneProgress -Current $CurrentCount -Total 100 -Label "@$Username ($CurrentCount files)" -Color "auto"
+                    }
+                    else {
+                        # Fallback: minimal progress indicator  
+                        $ElapsedStr = "{0:mm}:{0:ss}" -f [timespan]::FromSeconds($Elapsed)
+                        $IconDL = [char]0xF019  # nf-fa-download
+                        Write-Host "`r  $IconDL  @$Username  $CurrentCount files  $ElapsedStr" -NoNewline
+                    }
+                    
+                    $LastFileCount = $CurrentCount
+                }
+            }
+        }
+        
+        # Finalize progress display (newline)
+        Write-Host ""
 
         $StdOut = Get-Content -Path $TmpOut -Raw -ErrorAction SilentlyContinue
         $StdErr = Get-Content -Path $TmpErr -Raw -ErrorAction SilentlyContinue
@@ -156,8 +185,10 @@ function Invoke-IGDownloadGalleryDL {
         }
     }
     finally {
-        if (Test-Path $TmpOut) { Remove-Item $TmpOut -Force }
-        if (Test-Path $TmpErr) { Remove-Item $TmpErr -Force }
+        # Small delay to let process release file handles
+        Start-Sleep -Milliseconds 200
+        if (Test-Path $TmpOut) { Remove-Item $TmpOut -Force -ErrorAction SilentlyContinue }
+        if (Test-Path $TmpErr) { Remove-Item $TmpErr -Force -ErrorAction SilentlyContinue }
     }
 }
 
@@ -297,8 +328,7 @@ function Invoke-IGDownload {
         Success    = $false
     }
 
-    Write-DLProgress -Message "Downloading posts for @$Username..." -Type Downloading
-
+    # Silent mode: no download message (clean design)
     $PostsResult = Invoke-IGDownloadGalleryDL -Username $Username -OutputPath $OutputPath -CookiesPath $CookiesPath -EmergencyMode:$EmergencyMode -SmartUpdate:$SmartUpdate
     $Results.Posts = $PostsResult
 

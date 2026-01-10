@@ -230,7 +230,8 @@ function Add-DLHistoryRecord {
     # Persist
     Save-DLHistoryInternal
 
-    return $Record
+    # Return silently (don't output to console by default)
+    Write-Output $Record
 }
 
 function Get-DLHistory {
