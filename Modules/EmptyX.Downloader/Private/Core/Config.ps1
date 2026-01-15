@@ -13,7 +13,7 @@ $Script:DLConfigPath = $null
 # ─────────────────────────────────────────────────────────────────────────────
 $Script:DLDefaultConfig = @{
     # Download location settings
-    DefaultPath          = [System.IO.Path]::Combine($env:USERPROFILE, "Downloads", "Media")
+    DefaultPath          = "F:\Videos"
 
     # Smart sorting pattern: ByDate, ByChannel, ByPlatform, ByFormat, Custom
     SortPattern          = "ByDate"
@@ -21,34 +21,37 @@ $Script:DLDefaultConfig = @{
 
     # History settings
     HistoryPath          = [System.IO.Path]::Combine($env:APPDATA, "EmptyX", "Downloader", "history.json")
-    MaxHistoryAge        = 365  # Days to keep history records
+    MaxHistoryAge        = 365
     EnableHistory        = $true
-
+    
     # Download behavior
-    PromptOnDuplicate    = $true  # Ask before re-downloading
+    PromptOnDuplicate    = $true
     DefaultQuality       = "best"
     ExtractAudio         = $false
     EmbedSubtitles       = $true
-
+    
     # Performance
     MaxConcurrent        = 3
     RetryCount           = 3
-    RetryDelay           = 2  # seconds
+    RetryDelay           = 2
 
     # State
     LastRegisteredIGUser = $null
     InstagramCookiePath  = "C:\Users\firda\Documents\PowerShell\Modules\EmptyX.Downloader\Cookies\Instagram\www.instagram.com_cookies.txt"
-    RequestDelay         = 5    # Throttling delay in seconds
+    RequestDelay         = 5
 
     # Batch Throttling
-    BatchSize            = 15   # Items before pause
-    BatchSleep           = 300  # Seconds to pause (5 mins)
+    BatchSize            = 15
+    BatchSleep           = 300
 
     # Watcher Settings
     SubscriptionPath     = [System.IO.Path]::Combine($env:APPDATA, "EmptyX", "Downloader", "subscriptions.json")
 
     # TikTok Settings
     TikTokCookiePath     = "C:\Users\firda\Documents\PowerShell\Modules\EmptyX.Downloader\Cookies\TikTok\tiktok.com_cookies.txt"
+
+    # YouTube Settings
+    YouTubeCookiePath    = "C:\Users\firda\Documents\PowerShell\Modules\EmptyX.Downloader\Cookies\YouTube\youtube_cookies.txt"
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -167,7 +170,8 @@ function Get-DLConfig {
             "InstagramCookiePath", "RequestDelay",
             "BatchSize", "BatchSleep",
             "SubscriptionPath",
-            "TikTokCookiePath"
+            "TikTokCookiePath",
+            "YouTubeCookiePath"
         )]
         [string]$Key
     )
@@ -216,7 +220,8 @@ function Set-DLConfig {
             "InstagramCookiePath", "RequestDelay",
             "BatchSize", "BatchSleep",
             "SubscriptionPath",
-            "TikTokCookiePath"
+            "TikTokCookiePath",
+            "YouTubeCookiePath"
         )]
         [string]$Key,
 

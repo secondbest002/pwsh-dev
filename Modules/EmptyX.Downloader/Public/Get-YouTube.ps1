@@ -60,7 +60,11 @@ function Get-YouTube {
 
         [switch]$Force,
 
-        [switch]$NoHistory
+        [switch]$NoHistory,
+
+        # Path to cookies.txt file for YouTube authentication (Netscape format)
+        # If not provided, uses config or auto-detects from Cookies\YouTube\ folder
+        [string]$CookiesPath
     )
 
     begin {
@@ -84,6 +88,43 @@ function Get-YouTube {
         if ($AudioOnly) {
             $Quality = "audio"
         }
+
+        # Resolve YouTube cookies file path
+        if (-not $CookiesPath) {
+            # Try config first
+            $ConfigCookies = Get-DLConfig -Key "YouTubeCookiePath" -ErrorAction SilentlyContinue
+            if ($ConfigCookies -and (Test-Path $ConfigCookies)) {
+                $CookiesPath = $ConfigCookies
+            }
+            else {
+                # Auto-detect from Cookies\YouTube\ folder
+                $ModuleRoot = Split-Path -Path $PSScriptRoot -Parent
+                $CookiesDir = Join-Path $ModuleRoot "Cookies\YouTube"
+                $CookieFiles = @(
+                    "www.youtube.com_cookies.txt",
+                    "youtube.com_cookies.txt",
+                    "youtube_cookies.txt",
+                    "cookies.txt"
+                )
+                foreach ($FileName in $CookieFiles) {
+                    $TestPath = Join-Path $CookiesDir $FileName
+                    if (Test-Path $TestPath) {
+                        $CookiesPath = $TestPath
+                        Write-Verbose "[YouTube] Auto-detected cookies: $CookiesPath"
+                        break
+                    }
+                }
+            }
+        }
+
+        # Validate cookies file exists
+        if (-not $CookiesPath -or -not (Test-Path $CookiesPath)) {
+            $ModuleRoot = Split-Path -Path $PSScriptRoot -Parent
+            $CookiesDir = Join-Path $ModuleRoot "Cookies\YouTube"
+            Write-DLError -Message "YouTube cookies file not found" -Hint "Export cookies to: $CookiesDir\youtube_cookies.txt"
+            Write-Warning "Use browser extension 'Get cookies.txt LOCALLY' to export YouTube cookies"
+            return
+        }
     }
 
     process {
@@ -97,8 +138,8 @@ function Get-YouTube {
         $IsPlaylist = $ContentInfo.IsPlaylist
         $VideoId = $ContentInfo.Id
 
-        # Phase 1: Init
-        Write-DLPhase -CurrentPhase "Init"
+        # Zen: Breathing room at start
+        Write-Host ""
 
         # Check history for duplicates
         if (-not $Force) {
@@ -127,11 +168,7 @@ function Get-YouTube {
             }
         }
 
-        # Phase 2: Scan (fetch metadata)
-        Write-DLPhase -CurrentPhase "Scan"
-
-        # Get metadata first
-        Write-DLProgress -Message "Fetching metadata..." -Type Fetching
+        # Fetch metadata quietly
 
         try {
             $MetadataJson = & yt-dlp --dump-json --no-download $Url 2>&1
@@ -166,22 +203,49 @@ function Get-YouTube {
             -Date $UploadDate `
             -BasePath:$Output
 
-        # Display download info
-        Write-DLHeader -Title "YouTube Download" -Subtitle $Channel
-        Write-DLMetadata -Title $Title -Channel $Channel -Duration $Duration -Quality $Quality -OutputPath $OutputPath -IsPlaylist:$IsPlaylist
+        # Zen: Minimal centered metadata display
+        Write-DLZenMetadata -Title $Title -Channel $Channel -Quality $Quality
 
-        # Build yt-dlp arguments
-        $OutputDir = Split-Path $OutputPath -Parent
-        $OutputTemplate = Join-Path $OutputDir "%(title)s.%(ext)s"
+        # Determine output template (Smart Sort)
+        $BaseDir = if ($Output) { $Output } else { Get-DLConfig -Key "DefaultPath" }
+        
+        # Smart Sorting Logic (Hybrid Fallback)
+        if ($IsPlaylist) {
+            # Playlist -> [Base]\Playlists\[PlaylistName]
+            # Note: We rely on yt-dlp output template handling for playlist folders usually, 
+            # but to enforce structure we set explicit path.
+            # However, for single call on playlist, $Title here is video title. 
+            # We need the Playlist title.
+            # yt-dlp handles playlist subfolders best with templates.
+            $OutputTemplate = Join-Path $BaseDir "%(playlist_title)s/%(title)s.%(ext)s"
+        }
+        elseif ($AudioOnly -or $Quality -eq "audio") {
+            # Music -> [Base]\Music\[Artist]\[Album]\[Title] (Best Effort)
+            $OutputTemplate = Join-Path $BaseDir "Music/%(artist|uploader)s/%(album|Unknown)s/%(title)s.%(ext)s"
+        }
+        else {
+            # Standard Video -> [Base]\[Title]
+            $OutputTemplate = Join-Path $BaseDir "%(title)s.%(ext)s"
+        }
 
         $YtDlpArgs = [System.Collections.Generic.List[string]]::new()
         $YtDlpArgs.AddRange([string[]]@(
                 $Url,
                 "-f", (Get-YtDlpQualityFormat -Quality $Quality),
-                "-o", $OutputTemplate,
+                "-o", "`"$OutputTemplate`"",
                 "--progress",
-                "--newline"
+                "--newline",
+                "--cookies", $CookiesPath  # Cookie file for YouTube authentication
             ))
+
+        # Aria2c Integration
+        if (Test-Aria2cInstalled) {
+            Write-Verbose "Accelerating download with Aria2c..."
+            $YtDlpArgs.AddRange([string[]]@(
+                    "--downloader", "aria2c",
+                    "--downloader-args", "`"aria2c:-x 16 -s 16 -k 1M`""
+                ))
+        }
 
         if (-not $IsPlaylist) {
             $YtDlpArgs.Add("--no-playlist")
@@ -194,7 +258,8 @@ function Get-YouTube {
             $YtDlpArgs.AddRange([string[]]@(
                     "-x",
                     "--audio-format", "mp3",
-                    "--audio-quality", "0"
+                    "--audio-quality", "0",
+                    "--embed-metadata" # Critical for smart sorting metadata
                 ))
         }
 
@@ -205,22 +270,24 @@ function Get-YouTube {
                 ))
         }
 
-        # Phase 3: Download
-        Write-DLPhase -CurrentPhase "Download"
-
-        # Execute download
-        Write-DLProgress -Message "Downloading..." -Type Downloading
+        # Suppress yt-dlp stderr for zen output
+        $TempStderr = [System.IO.Path]::GetTempFileName()
 
         try {
             $Process = Start-Process -FilePath "yt-dlp" -ArgumentList $YtDlpArgs `
-                -NoNewWindow -PassThru -Wait
+                -NoNewWindow -PassThru -Wait -RedirectStandardError $TempStderr
 
             if ($Process.ExitCode -ne 0) {
-                throw "yt-dlp exited with code: $($Process.ExitCode)"
+                # Read stderr for diagnostics (Lesson 018: CLI Wrapper Fragility)
+                $StderrContent = if (Test-Path $TempStderr) { 
+                    (Get-Content $TempStderr -Raw).Trim() 
+                }
+                else { "No stderr captured" }
+                throw "yt-dlp exited with code: $($Process.ExitCode). Details: $StderrContent"
             }
 
-            # Find the actual downloaded file
-            $DownloadedFile = Get-ChildItem -Path $OutputDir -File |
+            # Find the actual downloaded file (search in BaseDir recursively)
+            $DownloadedFile = Get-ChildItem -Path $BaseDir -File -Recurse -ErrorAction SilentlyContinue |
             Where-Object { $_.Extension -match '\.(mp4|mp3|webm|mkv|m4a)$' } |
             Sort-Object LastWriteTime -Descending |
             Select-Object -First 1
@@ -237,16 +304,21 @@ function Get-YouTube {
                 }
             }
 
-            # Phase 4 & 5: Sort + Done (single file, no sort needed)
-            Write-DLPhase -CurrentPhase "Done"
+            # Zen: Clean completion
 
-            # Success message
-            Write-DLComplete -FilePath $FinalPath
+            # Zen: Minimal completion
+            Write-DLZenComplete -FilePath $FinalPath
 
             return $FinalPath
         }
         catch {
             Write-DLError -Message "Download failed: $_" -Hint "Check your network connection or try again with -Force"
+        }
+        finally {
+            # Cleanup temp stderr file
+            if (Test-Path $TempStderr) {
+                Remove-Item $TempStderr -Force -ErrorAction SilentlyContinue
+            }
         }
     }
 }

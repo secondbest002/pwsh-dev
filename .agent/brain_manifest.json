@@ -162,6 +162,10 @@
     {
       "path": "C:/Users/firda/Documents/PowerShell/.agent/protocols/engineering/20-design-philosophy.md",
       "id": "20-design-philosophy"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/protocols/engineering/30-lab-first-development.md",
+      "id": "30-lab-first-development"
     }
   ],
   "version": "1.0.0"

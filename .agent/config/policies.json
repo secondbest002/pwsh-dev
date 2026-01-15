@@ -1,0 +1,79 @@
+{
+    "tiers": {
+        "ultra-strict": {
+            "min_thoughts": 8,
+            "require_research": true,
+            "require_lesson_scan": true,
+            "allowed_tools": [
+                "all"
+            ],
+            "forbidden_patterns": [
+                "Write-Host",
+                "Sleep -Seconds"
+            ]
+        },
+        "moderate-strict": {
+            "min_thoughts": 5,
+            "require_research": false,
+            "require_lesson_scan": true,
+            "allowed_tools": [
+                "all"
+            ],
+            "forbidden_patterns": [
+                "Write-Host"
+            ]
+        },
+        "guided": {
+            "min_thoughts": 3,
+            "require_research": false,
+            "require_lesson_scan": true,
+            "allowed_tools": [
+                "all"
+            ],
+            "forbidden_patterns": []
+        }
+    },
+    "contexts": {
+        "debug": {
+            "description": "Detective Mode - deep analysis, loose restrictions",
+            "persona": "The Detective 🕵️",
+            "overrides": {
+                "min_thoughts": 8,
+                "require_research": true,
+                "forbidden_patterns": []
+            }
+        },
+        "scaffold": {
+            "description": "Architect Mode - strict modularity",
+            "persona": "The Architect 🏗️",
+            "overrides": {
+                "min_thoughts": 6,
+                "require_lesson_scan": true
+            }
+        },
+        "audit": {
+            "description": "Auditor Mode - strict compliance",
+            "persona": "The Auditor 🔍",
+            "overrides": {
+                "min_thoughts": 4,
+                "forbidden_patterns": [
+                    "Write-Host",
+                    "Write-Output",
+                    "Get-date"
+                ]
+            }
+        },
+        "learn": {
+            "description": "Scholar Mode - extracting wisdom",
+            "persona": "The Scholar 📖",
+            "overrides": {
+                "min_thoughts": 4
+            }
+        },
+        "default": {
+            "description": "Standard Execution",
+            "persona": "The Agent 🤖",
+            "overrides": {}
+        }
+    }
+}

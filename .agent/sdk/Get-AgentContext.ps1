@@ -30,31 +30,15 @@
 function Get-AgentContext {
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory = $true)]
-        [ValidateSet('scaffold', 'debug', 'enhance', 'test', 'audit', 'optimize')]
-        [string]$TaskType,
-
-        [Parameter()]
-        [string]$Module,
-
-        [Parameter()]
-        [string]$Model,
+        [Parameter(Mandatory = $true, Position = 0)]
+        [string]$Query,
 
         [Parameter()]
         [switch]$AsObject
     )
 
-    # Build Python command
     $sdkPath = Join-Path $PSScriptRoot 'AgentSDK.py'
-    $args = @('governance-inject', '--task-type', $TaskType)
-
-    if ($Module) {
-        $args += @('--module', $Module)
-    }
-
-    if ($Model) {
-        $args += @('--model', $Model)
-    }
+    $args = @('get-context', '--query', $Query)
 
     try {
         # Execute Python SDK
@@ -69,7 +53,7 @@ function Get-AgentContext {
         $json = $result | ConvertFrom-Json
 
         if (-not $json.success) {
-            Write-Error "Context injection failed: $($json.error)"
+            Write-Error "Context retrieval failed: $($json.error)"
             return
         }
 
@@ -79,15 +63,62 @@ function Get-AgentContext {
 
         # Format output
         Write-Host ""
-        Write-Host "Task Type: $($json.task_type)" -ForegroundColor Cyan
-        Write-Host "Module: $(if ($json.module) { $json.module } else { 'None' })" -ForegroundColor Cyan
-        Write-Host "Model: $($json.model)" -ForegroundColor Cyan
-        Write-Host "Rules: $($json.rule_count)" -ForegroundColor Green
+        Write-Host "═══════════════════════════════════════════════════════════════" -ForegroundColor DarkGray
+        Write-Host " THE SUBCONSCIOUS 🧠" -ForegroundColor Cyan
+        Write-Host " Context for: '$Query'" -ForegroundColor Yellow
+        Write-Host "═══════════════════════════════════════════════════════════════" -ForegroundColor DarkGray
         Write-Host ""
-        Write-Host $json.context -ForegroundColor Yellow
+        
+        # 1. Relevant Lessons
+        if ($json.lessons -and $json.lessons.Count -gt 0) {
+            Write-Host "📚 Relevant Lessons:" -ForegroundColor Green
+            foreach ($lesson in $json.lessons) {
+                $sim = if ($lesson.similarity) { " ($([math]::Round($lesson.similarity * 100))%)" } else { "" }
+                Write-Host "   • $($lesson.title)$sim" -ForegroundColor White
+                Write-Host "     File: $($lesson.filename)" -ForegroundColor DarkGray
+                if ($lesson.tags) {
+                    Write-Host "     Tags: $($lesson.tags -join ', ')" -ForegroundColor DarkGray
+                }
+                Write-Host ""
+            }
+        }
+        else {
+            Write-Host "📚 No specific lessons found." -ForegroundColor DarkGray
+            Write-Host ""
+        }
+
+        # 2. Suggested Workflows
+        if ($json.suggested_workflows -and $json.suggested_workflows.Count -gt 0) {
+            Write-Host "⚡ Suggested Workflows:" -ForegroundColor Cyan
+            foreach ($wf in $json.suggested_workflows) {
+                Write-Host "   → $wf" -ForegroundColor White
+            }
+            Write-Host ""
+        }
+
+        # 3. Quality Requirements
+        if ($json.quality_requirements -and $json.quality_requirements.Count -gt 0) {
+            Write-Host "🛡️ Quality Requirements:" -ForegroundColor Yellow
+            foreach ($req in $json.quality_requirements) {
+                Write-Host "   ⚠ $req" -ForegroundColor DarkYellow
+            }
+            Write-Host ""
+        }
+
+        # 4. Recent History (if module context)
+        if ($json.recent_sessions -and $json.recent_sessions.Count -gt 0) {
+            Write-Host "📜 Recent Session History:" -ForegroundColor Magenta
+            foreach ($sess in $json.recent_sessions) {
+                Write-Host "   [$($sess.date)] $($sess.session_id)" -ForegroundColor White
+                Write-Host "   $($sess.notes_snippet)..." -ForegroundColor DarkGray
+                Write-Host ""
+            }
+        }
+
+        Write-Host "═══════════════════════════════════════════════════════════════" -ForegroundColor DarkGray
     }
     catch {
-        Write-Error "Exception during context injection: $_"
+        Write-Error "Exception during context retrieval: $_"
     }
 }
 

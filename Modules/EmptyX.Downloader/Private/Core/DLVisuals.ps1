@@ -438,6 +438,47 @@ function Write-DLProgress {
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
+# WRITE-DLZENMETADATA :: Minimal Centered Metadata (Serene Design)
+# ─────────────────────────────────────────────────────────────────────────────
+function Write-DLZenMetadata {
+    <#
+    .SYNOPSIS
+        Displays minimal centered metadata for zen/serene visual design.
+    .DESCRIPTION
+        Pure minimal display: just title and a muted subtitle line.
+        Maximum breathing room, no decorations.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Title,
+        [string]$Channel,
+        [string]$Quality
+    )
+
+    $W = Get-SereneColor "White"
+    $G = Get-SereneColor "Gray"
+    $R = Get-SereneColor "Reset"
+
+    # Breathing room
+    Write-Host ""
+    Write-Host ""
+    
+    # Title (clean white)
+    Write-Host "  $W$Title$R"
+    
+    # Subtitle (muted gray): "1080p from IGN"
+    $Subtitle = @()
+    if ($Quality) { $Subtitle += $Quality }
+    if ($Channel -and $Channel -ne "Unknown") { $Subtitle += "from $Channel" }
+    
+    if ($Subtitle.Count -gt 0) {
+        Write-Host "  $G$($Subtitle -join ' ')$R"
+    }
+    
+    # Breathing room
+    Write-Host ""
+}
+
+# ─────────────────────────────────────────────────────────────────────────────
 # WRITE-DLMETADATA :: Video/Content Metadata Display
 # ─────────────────────────────────────────────────────────────────────────────
 function Write-DLMetadata {
@@ -486,6 +527,56 @@ function Write-DLMetadata {
         Write-Host ($G + "  Output:   " + $W + $OutputPath + $R)
         Write-Host ""
     }
+}
+
+# ─────────────────────────────────────────────────────────────────────────────
+# WRITE-DLZENCOMPLETE :: Minimal Zen Completion (Serene Design)
+# ─────────────────────────────────────────────────────────────────────────────
+function Write-DLZenComplete {
+    <#
+    .SYNOPSIS
+        Displays minimal zen completion message.
+    .DESCRIPTION
+        Pure minimal: checkmark, filename, and muted path. Maximum breathing room.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$FilePath,
+        [long]$TotalSize
+    )
+
+    $G = Get-SereneColor "Green"
+    $Gr = Get-SereneColor "Gray"
+    $R = Get-SereneColor "Reset"
+    
+    $IconCheck = [char]0x2713  # ✓
+
+    # Format file size
+    $SizeStr = ""
+    if ($TotalSize -gt 0) {
+        if ($TotalSize -ge 1GB) { $SizeStr = "{0:N2} GB" -f ($TotalSize / 1GB) }
+        elseif ($TotalSize -ge 1MB) { $SizeStr = "{0:N1} MB" -f ($TotalSize / 1MB) }
+        else { $SizeStr = "{0:N0} KB" -f ($TotalSize / 1KB) }
+    }
+
+    # Get just the filename
+    $FileName = Split-Path -Leaf $FilePath
+
+    # Breathing room
+    Write-Host ""
+    Write-Host ""
+    
+    # Checkmark + filename
+    Write-Host "  $G$IconCheck$R  $FileName"
+    
+    # Muted path + size
+    $Info = @()
+    $Info += $FilePath
+    if ($SizeStr) { $Info += $SizeStr }
+    Write-Host "     $Gr$($Info -join '  •  ')$R"
+    
+    # Breathing room
+    Write-Host ""
+    Write-Host ""
 }
 
 # ─────────────────────────────────────────────────────────────────────────────

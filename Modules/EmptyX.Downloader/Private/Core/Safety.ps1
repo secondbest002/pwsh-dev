@@ -109,7 +109,7 @@ function New-SafetyStrike {
         Records a safety strike (ban event).
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')]
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess = $true)]
     param(
         [Parameter(Mandatory, Position = 0)]
         [ValidateSet("Instagram", "YouTube")]
@@ -141,7 +141,9 @@ function New-SafetyStrike {
         LastStrike   = $Now.ToString("o")
     }
 
-    Save-SafetyState $State
+    if ($PSCmdlet.ShouldProcess("SafetyState", "Record Strike: $Platform / $Type")) {
+        Save-SafetyState $State
+    }
 
     Write-SereneLog -Message "SAFETY STRIKE RECORDED [$Platform]" -Style Warning
     Write-SereneLog -Message "   Type: $Type" -Style Warning
@@ -154,7 +156,7 @@ function Reset-SafetyStatus {
         Manually clears safety status (Override).
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')]
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess = $true)]
     param(
         [Parameter(Mandatory, Position = 0)]
         [ValidateSet("Instagram", "YouTube")]
@@ -164,7 +166,9 @@ function Reset-SafetyStatus {
     $State = Restore-SafetyState
     if ($State.ContainsKey($Platform)) {
         $State.Remove($Platform)
-        Save-SafetyState $State
-        Write-Verbose "Safety status reset for $Platform"
+        if ($PSCmdlet.ShouldProcess("SafetyState", "Reset Status: $Platform")) {
+            Save-SafetyState $State
+            Write-Verbose "Safety status reset for $Platform"
+        }
     }
 }

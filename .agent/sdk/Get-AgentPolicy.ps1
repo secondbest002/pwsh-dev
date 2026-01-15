@@ -1,41 +1,24 @@
-<#
-.SYNOPSIS
-    Get governance policy for a model.
-
-.DESCRIPTION
-    Retrieves the governance policy configuration for a specific model
-    from model-policies.json. Shows strictness tier, mandatory tools,
-    validators, and behavioral notes.
-
-.PARAMETER Model
-    Model name (auto-detected if not provided)
-
-.PARAMETER AsObject
-    Return as PSCustomObject instead of formatted output
-
-.EXAMPLE
-    Get-AgentPolicy -Model gemini-3-flash
-    Shows governance policy for Gemini Flash.
-
-.EXAMPLE
-    Get-AgentPolicy
-    Shows policy for the current session's model.
-#>
 function Get-AgentPolicy {
     [CmdletBinding()]
     param(
         [Parameter()]
-        [string]$Model,
+        [string]$ActiveFile,
+
+        [Parameter()]
+        [string]$Command,
 
         [Parameter()]
         [switch]$AsObject
     )
 
     $sdkPath = Join-Path $PSScriptRoot 'AgentSDK.py'
-    $args = @('governance-policy')
+    $args = @('get-active-policy')
 
-    if ($Model) {
-        $args += @('--model', $Model)
+    if ($ActiveFile) {
+        $args += @('--active-file', $ActiveFile)
+    }
+    if ($Command) {
+        $args += @('--command', $Command)
     }
 
     try {
@@ -56,7 +39,7 @@ function Get-AgentPolicy {
         }
 
         if ($AsObject) {
-            return $json
+            return $json.policy
         }
 
         # Format output
@@ -64,73 +47,45 @@ function Get-AgentPolicy {
         
         Write-Host ""
         Write-Host "═══════════════════════════════════════════════════════════════" -ForegroundColor DarkGray
-        Write-Host " GOVERNANCE POLICY: $($policy.display_name)" -ForegroundColor Cyan
+        Write-Host " DYNAMIC GOVERNANCE POLICY 🧠" -ForegroundColor Cyan
         Write-Host "═══════════════════════════════════════════════════════════════" -ForegroundColor DarkGray
         Write-Host ""
         
+        # Persona & Context
+        Write-Host "Context: " -NoNewline
+        Write-Host $policy.context.ToUpper() -ForegroundColor Yellow
+        Write-Host "  Persona: " -NoNewline
+        Write-Host $policy.persona -ForegroundColor White
+        Write-Host ""
+
         # Tier info
-        $tierColor = switch ($policy.strictness_tier) {
+        $tierColor = switch ($policy.tier) {
             'ultra-strict' { 'Red' }
             'moderate-strict' { 'Yellow' }
             'guided' { 'Green' }
             default { 'White' }
         }
-        Write-Host "Strictness Tier: " -NoNewline
-        Write-Host $policy.strictness_tier.ToUpper() -ForegroundColor $tierColor
-        
-        Write-Host "Enforcement Level: $($policy.enforcement_level)"
+        Write-Host "Base Tier: " -NoNewline
+        Write-Host $policy.tier.ToUpper() -ForegroundColor $tierColor
         Write-Host ""
         
-        # Mandatory tools
-        if ($policy.mandatory_tools) {
-            Write-Host "Mandatory Tools:" -ForegroundColor Cyan
-            
-            if ($policy.mandatory_tools.'sequential-thinking') {
-                $st = $policy.mandatory_tools.'sequential-thinking'
-                if ($st.enabled) {
-                    Write-Host "  ▶ sequential-thinking" -ForegroundColor Green
-                    Write-Host "    Min thoughts: architecture=$($st.min_thoughts.architecture), debugging=$($st.min_thoughts.debugging), simple=$($st.min_thoughts.simple)" -ForegroundColor DarkGray
-                }
-            }
-            
-            if ($policy.mandatory_tools.'perplexity-ask') {
-                $pa = $policy.mandatory_tools.'perplexity-ask'
-                if ($pa.enabled) {
-                    Write-Host "  ▶ perplexity-ask" -ForegroundColor Green
-                    Write-Host "    Required for: $($pa.required_for -join ', ')" -ForegroundColor DarkGray
-                }
-            }
-            Write-Host ""
-        }
+        # Rules
+        Write-Host "Active Rules:" -ForegroundColor Cyan
+        Write-Host "  ▶ Min Thoughts: " -NoNewline
+        Write-Host $policy.min_thoughts -ForegroundColor Green
         
-        # Validators
-        if ($policy.validators) {
-            Write-Host "Validators:" -ForegroundColor Cyan
-            Write-Host "  Mandatory: $($policy.validators.mandatory -join ', ')" -ForegroundColor Green
-            if ($policy.validators.recommended) {
-                Write-Host "  Recommended: $($policy.validators.recommended -join ', ')" -ForegroundColor Yellow
-            }
-            Write-Host ""
-        }
-        
-        # Auto-retry
-        if ($policy.auto_retry) {
-            $ar = $policy.auto_retry
-            Write-Host "Auto-Retry: " -NoNewline
-            if ($ar.enabled) {
-                Write-Host "Enabled (max $($ar.max_attempts) attempts)" -ForegroundColor Green
-            }
-            else {
-                Write-Host "Disabled" -ForegroundColor Red
-            }
-            Write-Host ""
-        }
-        
-        # Behavioral notes
-        if ($policy.behavioral_notes -and $policy.behavioral_notes.Count -gt 0) {
-            Write-Host "Behavioral Notes:" -ForegroundColor Yellow
-            foreach ($note in $policy.behavioral_notes) {
-                Write-Host "  ⚠ $note" -ForegroundColor DarkYellow
+        Write-Host "  ▶ Research:     " -NoNewline
+        if ($policy.require_research) { Write-Host "REQUIRED" -ForegroundColor Red } else { Write-Host "Optional" -ForegroundColor DarkGray }
+
+        Write-Host "  ▶ Lesson Scan:  " -NoNewline
+        if ($policy.require_lesson_scan) { Write-Host "REQUIRED" -ForegroundColor Red } else { Write-Host "Optional" -ForegroundColor DarkGray }
+        Write-Host ""
+
+        # Forbidden
+        if ($policy.forbidden_patterns -and $policy.forbidden_patterns.Count -gt 0) {
+            Write-Host "Forbidden Patterns:" -ForegroundColor Red
+            foreach ($pat in $policy.forbidden_patterns) {
+                Write-Host "  ❌ $pat" -ForegroundColor DarkRed
             }
             Write-Host ""
         }
@@ -141,4 +96,3 @@ function Get-AgentPolicy {
         Write-Error "Exception during policy retrieval: $_"
     }
 }
-

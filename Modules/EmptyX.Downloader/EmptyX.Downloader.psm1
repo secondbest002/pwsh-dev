@@ -40,7 +40,7 @@ foreach ($Module in $CoreModules) {
             Write-Verbose "[Downloader] Loaded: $Module"
         }
         catch {
-            Write-Warning "[Downloader] Failed to load $Module`: $_"
+            Write-Error "[Downloader] FATAL: Failed to load Core module '$Module' - $($_.Exception.Message)" -ErrorAction Stop
         }
     }
 }
@@ -48,9 +48,12 @@ foreach ($Module in $CoreModules) {
 # ─────────────────────────────────────────────────────────────────────────────
 # [2.5] LOAD PRIVATE HELPERS (Shared Logic)
 # ─────────────────────────────────────────────────────────────────────────────
-$PrivateHelpersPath = Join-Path $PSScriptRoot "Private\Helpers"
-if (Test-Path $PrivateHelpersPath) {
-    $HelperFiles = Get-ChildItem -Path $PrivateHelpersPath -Filter "*.ps1"
+# ─────────────────────────────────────────────────────────────────────────────
+# [2.5] LOAD INTERNAL HELPERS
+# ─────────────────────────────────────────────────────────────────────────────
+$InternalHelpersPath = Join-Path $PSScriptRoot "Private\Helpers"
+if (Test-Path $InternalHelpersPath) {
+    $HelperFiles = Get-ChildItem -Path $InternalHelpersPath -Filter "*.ps1"
     foreach ($File in $HelperFiles) {
         try {
             . $File.FullName
@@ -81,7 +84,7 @@ if (Test-Path $EnginesPath) {
     }
 }
 else {
-    Write-Warning "[Downloader] Engines path not found: $EnginesPath"
+    Write-Verbose "[Downloader] No engines found at: $EnginesPath (Core-only mode)"
 }
 
 # ─────────────────────────────────────────────────────────────────────────────

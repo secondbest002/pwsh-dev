@@ -191,6 +191,96 @@ class ContextMemory:
         return cls(**data)
 
 # =============================================================================
+# DYNAMIC GOVERNANCE ENGINE (Phase 1)
+# =============================================================================
+
+@dataclass
+class AgentPolicy:
+    """Resolved policy for the current execution context."""
+    tier: str
+    context: str
+    persona: str
+    min_thoughts: int
+    require_research: bool
+    require_lesson_scan: bool
+    forbidden_patterns: List[str]
+    
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+class ContextDetector:
+    """Detects average intent/context based on environment state."""
+    
+    PATTERNS = {
+        "debug": [r"debug", r"fix", r"error", r"fail", r"break", r"exception"],
+        "scaffold": [r"new", r"create", r"scaffold", r"generate", r"init"],
+        "audit": [r"audit", r"review", r"scan", r"check", r"lint"],
+        "learn": [r"learn", r"lesson", r"extract", r"summarize"]
+    }
+    
+    @classmethod
+    def detect(cls, active_file: str = "", recent_command: str = "") -> str:
+        """
+        Detect context from signals.
+        Returns: 'debug', 'scaffold', 'audit', 'learn', or 'default'
+        """
+        signals = (active_file + " " + recent_command).lower()
+        
+        # 1. Check strong keywords
+        for context, patterns in cls.PATTERNS.items():
+            for pattern in patterns:
+                if re.search(pattern, signals):
+                    return context
+                    
+        # 2. Check file extensions/types? (Reserved for Phase 2)
+        
+        return "default"
+
+class PolicyEngine:
+    """Manages ruleSets and context merging."""
+    
+    def __init__(self, config_path: Path):
+        self.config_path = config_path
+        self._rules = self._load_rules()
+        
+    def _load_rules(self) -> Dict[str, Any]:
+        if not self.config_path.exists():
+            return {}
+        try:
+            with open(self.config_path, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            return {}
+            
+    def get_policy(self, tier: str, context: str) -> AgentPolicy:
+        """Resolves final policy by merging Tier + Context."""
+        
+        # 1. Get Base Tier Config
+        tier_config = self._rules.get("tiers", {}).get(tier, {})
+        if not tier_config:
+            # Fallback to moderate if tier unknown
+            tier_config = self._rules.get("tiers", {}).get("moderate-strict", {
+                "min_thoughts": 5, "require_research": False, 
+                "require_lesson_scan": True, "forbidden_patterns": []
+            })
+            
+        # 2. Get Context Overrides
+        context_def = self._rules.get("contexts", {}).get(context, {})
+        overrides = context_def.get("overrides", {})
+        persona = context_def.get("persona", "The Agent 🤖")
+        
+        # 3. Merge (Override wins)
+        return AgentPolicy(
+            tier=tier,
+            context=context,
+            persona=persona,
+            min_thoughts=overrides.get("min_thoughts", tier_config.get("min_thoughts", 5)),
+            require_research=overrides.get("require_research", tier_config.get("require_research", False)),
+            require_lesson_scan=overrides.get("require_lesson_scan", tier_config.get("require_lesson_scan", True)),
+            forbidden_patterns=overrides.get("forbidden_patterns", tier_config.get("forbidden_patterns", []))
+        )
+
+# =============================================================================
 # AGENT SDK CLASS
 # =============================================================================
 
@@ -783,6 +873,45 @@ class AgentSDK:
                 "policy": policy
             }
             
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    # =========================================================================
+    # DYNAMIC GOVERNANCE (Phase 1)
+    # =========================================================================
+
+    def get_active_policy(self, active_file: str = "", command: str = "") -> Dict[str, Any]:
+        """
+        Get the resolved policy for the current moment.
+        
+        Args:
+            active_file: Currently open file (context signal)
+            command: Last user command (context signal)
+            
+        Returns:
+            Resolved AgentPolicy as dict
+        """
+        try:
+            # 1. Get current session for Tier
+            session_id = self._get_current_session_id()
+            tier = "moderate-strict" # Default
+            if session_id:
+                session = self._load_session(session_id)
+                if session:
+                    tier = session.tier
+                    
+            # 2. Detect Context
+            context = ContextDetector.detect(active_file, command)
+            
+            # 3. Load Engine & Resolve
+            config_path = self.config.get_agent_root() / "config" / "policies.json"
+            engine = PolicyEngine(config_path)
+            policy = engine.get_policy(tier, context)
+            
+            return {
+                "success": True,
+                "policy": policy.to_dict()
+            }
         except Exception as e:
             return {"success": False, "error": str(e)}
 
@@ -1914,12 +2043,17 @@ Examples:
     gov_validate_parser.add_argument("--validators", type=str, help="Comma-separated validators (VerbNoun,EXVS,ErrorHandling)")
     gov_validate_parser.add_argument("--module", type=str, help="Module name for context")
     
-    # governance-policy
-    gov_policy_parser = subparsers.add_parser("governance-policy", help="Get model governance policy")
-    gov_policy_parser.add_argument("--model", type=str, help="Model name (auto-detected)")
+    # Governance Policy
+    gov_policy_parser = subparsers.add_parser("governance-policy", help="Get model policy")
+    gov_policy_parser.add_argument("--model", type=str, help="Model name")
     
-    # version
-    subparsers.add_parser("version", help="Show version info")
+    # Active Policy (Dynamic)
+    active_policy_parser = subparsers.add_parser("get-active-policy", help="Get resolved dynamic policy")
+    active_policy_parser.add_argument("--active-file", type=str, default="", help="Active file path")
+    active_policy_parser.add_argument("--command", type=str, default="", help="Recent command")
+
+    # Version
+    subparsers.add_parser("version", help="Get SDK version")
     
     args = parser.parse_args()
     
@@ -2038,6 +2172,12 @@ Examples:
     elif args.command == "governance-policy":
         result = sdk.governance_get_policy(model=getattr(args, "model", None))
     
+    elif args.command == "get-active-policy":
+        result = sdk.get_active_policy(
+            active_file=getattr(args, "active_file", ""), 
+            command=getattr(args, "command", "")
+        )
+
     elif args.command == "version":
         result = sdk.get_version()
     else:

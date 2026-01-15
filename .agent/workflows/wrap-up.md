@@ -28,13 +28,16 @@ description: Formalize the end of a coding session (Clean, Document, Commit).
 - **Trash Check**: Scan for temporary `.md` or `.tmp` files in root. Delete them.
 - **Artifacts**: Ensure all final reports are valid `.md.resolved`.
 
-### 2. 🧠 Wisdom Capture (The Context Transfer)
-- **Input Check**: Look for `.agent/temp/session_context.md`.
+### 2. 🧠 Wisdom Capture (The Learning Loop)
+// turbo
+- **Automated Reflection**: Run the reflection engine to analyze the session and suggest lessons.
+   ```powershell
+   Invoke-AgentReflection
+   ```
 - **Action**:
-    - If found: Feed it into `universal-learn` to extract rigorous lessons.
-    - **CRITICAL**: After processing, **DELETE** `.agent/temp/session_context.md`.
-    - *Why?* To ensure the next session starts with a clean slate (Tabula Rasa).
-- **Manual Input**: If no context file, ask: "Did we learn anything worth saving?"
+    - Review any "NEW LESSONS IDENTIFIED" in the output.
+    - If valid, ask the user: "Should I formalize [Topic] into a lesson file?"
+    - Proceed only after capturing necessary wisdom.
 
 ### 2.5. 📝 Session Checkpointing (Flight Log)
 // turbo

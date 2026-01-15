@@ -5,10 +5,37 @@
 function Test-YtDlpInstalled {
     <#
     .SYNOPSIS
-        Checks if yt-dlp is available in PATH.
+        Checks if yt-dlp is available in PATH and meets security version requirements.
     #>
     try {
-        $null = Get-Command "yt-dlp" -ErrorAction Stop
+        $Command = Get-Command "yt-dlp" -ErrorAction Stop
+        
+        # Security Version Check (CVE-2024-22423 remediation)
+        $VersionOutput = & $Command.Source --version 2>&1
+        if ($LASTEXITCODE -eq 0 -and $VersionOutput -match '(\d{4})\.(\d{2})\.(\d{2})') {
+            $VersionDate = [datetime]::ParseExact($Matches[0], "yyyy.MM.dd", $null)
+            $MinDate = [datetime]::ParseExact("2024.07.01", "yyyy.MM.dd", $null)
+            
+            if ($VersionDate -lt $MinDate) {
+                Write-Warning "yt-dlp version $($Matches[0]) is vulnerable (CVE-2024-22423). Please upgrade to >= 2024.07.01: 'pip install --upgrade yt-dlp'"
+                return $false
+            }
+        }
+        
+        return $true
+    }
+    catch {
+        return $false
+    }
+}
+
+function Test-Aria2cInstalled {
+    <#
+    .SYNOPSIS
+        Checks if aria2c is available in PATH.
+    #>
+    try {
+        $null = Get-Command "aria2c" -ErrorAction Stop
         return $true
     }
     catch {

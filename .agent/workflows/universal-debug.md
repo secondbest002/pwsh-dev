@@ -1,46 +1,44 @@
 ---
-description: Debug errors and implement ROOT CAUSE fixes (Architectural Integrity).
+description: Debug errors and implement ROOT CAUSE fixes using Cortex Reasoning.
 ---
-# Workflow: Universal Debug (The Architect) 🛡️
+# Workflow: Universal Debug (The Cortex) 🧠
 
-**Goal:** Identify root causes and implement permanent structural fixes via deep reasoning. **NO PATCHING.**
-**Iconography:** 󰅚 (Error), 🧠 (Reasoning), 󰄬 (Fix)
+**Goal:** Identify root causes and implement permanent structural fixes via deep structured reasoning. **NO PATCHING.**
+**Iconography:** 󰅚 (Error), 🧠 (Cortex), 󰄬 (Fix)
 
 ## Steps
 
-### 0. Model Mode Check
-// turbo
-- **Check Model Tier**: Debugging requires deep reasoning. Follow **Model-Specific Protocols** (`.agent/rules/50-model-specific-protocols.md`):
-  - 🔴 **Ultra-Strict** (Flash): MANDATORY `sequential-thinking` (min 6 thoughts) + `perplexity-ask` for .NET/PowerShell concepts
-  - 🟡 **Moderate-Strict** (Pro): MANDATORY `sequential-thinking` for complex debugging
-  - 🟢 **Guided** (Claude): Recommended for subtle bugs
-
-### 1. Root Cause Analysis (The Investigation)
-// turbo
+### 1. Cortex Initialization (The Problem Space)
 - **Triage**: Analyze `$Error[0]` and **ScriptStackTrace**.
-- **Lesson Recall**: Scan `.agent/lessons` for known traps.
-- **Deep Reasoning**: Trigger `sequential-thinking` to FORMULATE A HYPOTHESIS.
-    - *Constraint*: Do not interact with the code until you have a hypothesis.
-- **External Verify**:
-    - **Concepts**: Use `perplexity-ask` for obscure .NET behavior.
-    - **Docs**: Use `puppeteer` to check Changelogs or Breaking Changes for specific libraries.
-- **Isolate**: Create a reproduction script `Tests/Repro.Tests.ps1`.
+- **Tool Protocol**: Execute `EmptyX-Cognition` protocol:
+    1.  `structure_problem`:
+        - **Goal**: "Identify root cause of [Error Message]"
+        - **Constraints**: ["Do not touch code yet", "Use Pester to verify"]
+        - **Unknowns**: ["Exact line number impact", "State of variable X"]
 
-### 2. The "Pipe Replacement" Strategy (No Patching)
-- **Constraint**: If a fix requires refactoring a surrounding logic block to prevent similar future bugs, **Refactor it.**
-- **Serene Standard**: Prioritize stability and readability over "minimal changes".
-- **Design Review**: If the bug is UI-related, ensure the fix aligns with `universal-design`.
+### 2. Hypothesis Generation (Divergence)
+- **Recall**: Execute `Get-LessonContext -Query "[Error message/context]"` to find relevant traps.
+- **Research**: Use `perplexity-ask` for obscure .NET/PowerShell behavior.
+- **Tool Protocol**:
+    1.  `generate_options`:
+        - **Option A**: Hypothesis 1 (e.g., "Logic Error in Loop")
+        - **Option B**: Hypothesis 2 (e.g., "Data Type Mismatch")
+        - **Option C**: Hypothesis 3 (e.g., "External Dependency Failure")
 
-### 3. Implementation & Serenification
-// turbo-all
-- Apply the fix/refactor.
-- **Traceability**: Add robust `try/catch` with `Write-SereneLog`.
+### 3. Critical Analysis (Convergence)
+- **Tool Protocol**:
+    1.  `evaluate_options`: Score each hypothesis based on evidence and likelihood.
+    2.  `commit_strategy`: Select the winning hypothesis to investigate/fix.
 
-### 4. Verification & Hardening
-- Run `Repro.Tests.ps1`.
-- Run all related unit tests.
-- **Regression Check**: If this was a logic error, add a permanent Pester test to the suite.
+### 4. Isolation & Reproduction
+- **Repro**: Create `Tests/Repro.Tests.ps1` based on the committed strategy.
+- **Run**: Validate the failure *before* fixing.
 
-### 5. Retrospective
-- Present a "Root Cause Breakdown" using `Invoke-EXVS -Mode breakdown`.
-- **Codify Wisdom**: If this bug was a "trap" or "architectural flaw", you MUST propose adding it to `.agent/lessons`.
+### 5. Implementation (The Fix)
+- **Refactor**: Apply the fix defined in the strategy.
+    - *Rule*: If the bug requires refactoring a block > 20 lines, Refactor it. Do not patch.
+- **Traceability**: Add strict validtion and `Write-SereneLog`.
+
+### 6. Verification
+- Use `/universal-test` to verify the fix.
+- **Codify**: If this was a new trap, add to `.agent/lessons`.
