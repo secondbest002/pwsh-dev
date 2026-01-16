@@ -681,13 +681,14 @@ class AgentSDK:
             
             from context_injector import ContextInjector as ModelContextInjector
             
-            # Get rules directory
-            rules_dir = self.config.get_agent_root() / "rules"
+
+            # Get agent root
+            agent_root = self.config.get_agent_root()
             policies_file = models_dir / "model-policies.json"
             
-            # Initialize injector
+            # Initialize injector (Cortex Gen 2)
             injector = ModelContextInjector(
-                rules_dir=rules_dir,
+                agent_root=agent_root,
                 policies_file=policies_file if policies_file.exists() else None
             )
             

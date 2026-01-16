@@ -26,9 +26,24 @@ function Invoke-IGDownloadGalleryDL {
     # Build gallery-dl arguments
     $GalleryArgs = [System.Collections.Generic.List[string]]::new()
     
-    # Get user-agent and quote it to handle spaces
-    $UserAgent = Get-IGRandomUserAgent
+    # User-Agent Strategy: Context-Aware
+    # Fix for Soft Ban: Use STATIC User-Agent if cookies are present to match session fingerprint.
+    # Random headers with fixed cookies = "Session Hijacking" flag.
     
+    $UserAgent = $null
+    
+    if ($CookiesPath -and (Test-Path $CookiesPath)) {
+        # AUTHENTICATED: Use static Chrome/Windows UA
+        # This reduces risk of "New Login" or "Hijacked Session" flags
+        $UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        Write-Verbose "[Instagram] Authenticated Mode: Using STATIC User-Agent to prevent fingerprint mismatch"
+    }
+    else {
+        # ANONYMOUS: Use Random UA (Chameleon Protocol)
+        $UserAgent = Get-IGRandomUserAgent
+        Write-Verbose "[Instagram] Anonymous Mode: Using RANDOM User-Agent"
+    }
+
     $GalleryArgs.AddRange([string[]]@(
             "https://www.instagram.com/$Username/",
             "-d", $OutputPath,

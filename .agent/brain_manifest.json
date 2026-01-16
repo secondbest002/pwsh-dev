@@ -168,5 +168,75 @@
       "id": "30-lab-first-development"
     }
   ],
-  "version": "1.0.0"
+  "version": "1.0.0",
+  "skills": [
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\autonomous-refine\\SKILL.md",
+      "id": "autonomous-refine\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\aws-penetration-testing\\SKILL.md",
+      "id": "AWS Penetration Testing\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\deep-code-review\\SKILL.md",
+      "id": "deep-code-review\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\doc-coauthoring\\SKILL.md",
+      "id": "doc-coauthoring\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\ethical-hacking-methodology\\SKILL.md",
+      "id": "Ethical Hacking Methodology\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\git-pushing\\SKILL.md",
+      "id": "git-pushing\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\internal-comms-community\\SKILL.md",
+      "id": "internal-comms\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\kaizen\\SKILL.md",
+      "id": "kaizen\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\pentest-checklist\\SKILL.md",
+      "id": "Pentest Checklist\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\powershell-dev\\SKILL.md",
+      "id": "powershell-dev\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\prompt-engineering\\SKILL.md",
+      "id": "prompt-engineering\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\senior-architect\\SKILL.md",
+      "id": "senior-architect\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\serene-ui-design\\SKILL.md",
+      "id": "serene-ui-design\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\software-architecture\\SKILL.md",
+      "id": "software-architecture\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\systematic-debugging\\SKILL.md",
+      "id": "systematic-debugging\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\test-driven-development\\SKILL.md",
+      "id": "test-driven-development\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\threat-modeling\\SKILL.md",
+      "id": "threat-modeling\r"
+    }
+  ]
 }

@@ -45,7 +45,17 @@ function Get-AutoContext {
             }
         }
         
-        return $data
+        # --- SKILL INJECTION MIDDLEWARE ---
+        # Smartly injects mandatory skills based on the task description
+        $ValidationResult = $data
+        
+        if (Get-Command Invoke-SkillInjection -ErrorAction SilentlyContinue) {
+            # Convert data to string to allow appending the skill text
+            $ContextString = $data | ConvertTo-Json -Depth 5
+            $ValidationResult = Invoke-SkillInjection -Context $ContextString -TaskDescription $Task
+        }
+        
+        return $ValidationResult
     }
     catch {
         Write-Warning "Failed to get context: $_"

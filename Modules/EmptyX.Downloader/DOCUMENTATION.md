@@ -1,8 +1,9 @@
 # EmptyX.Downloader - Media Acquisition System Documentation
 
-> **Version**: 1.5.0  
-> **Type**: Specialist Media Downloader  
+> **Version**: 1.6.0
+> **Type**: Specialist Media Downloader
 > **Dependencies**: EmptyX.Core, EmptyX.Theme
+> **Updated**: 2026-01-16
 
 ---
 
@@ -277,8 +278,19 @@ Start-DownloaderDaemon -WatchClipboard
 
 Install via Scoop:
 ```powershell
-scoop install yt-dlp gallery-dl ffmpeg
+scoop install yt-dlp gallery-dl ffmpeg aria2
+# For yt-dlp 2025+:
+winget install DenoLand.Deno
 ```
+
+---
+
+## 🆕 2026-01-16 Update
+
+### New Features
+- **Deno Prerequisite Check**: Warns when Deno is missing (required for yt-dlp 2025.11.12+)
+- **Download Size Preview**: Shows estimated file size before downloading (default behavior)
+- **Aria2c Optimization**: Upgraded to 16 connections + 4 concurrent downloads (`-j 4`)
 
 ---
 
