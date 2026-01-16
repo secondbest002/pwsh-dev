@@ -68,15 +68,12 @@ function Get-YouTube {
     )
 
     begin {
+        # Resolve yt-dlp using centralized resolver
+        $Script:YtDlpTool = Resolve-DLTool -Name "yt-dlp"
+        
         # Check prerequisites using internal helper
         if (-not (Test-YtDlpInstalled)) {
-            $ErrorMsg = "yt-dlp is not installed. Install with: pip install yt-dlp"
-            if (Get-Command Write-SereneError -ErrorAction SilentlyContinue) {
-                Write-SereneError -Message $ErrorMsg -Type "Prerequisite"
-            }
-            else {
-                Write-Error $ErrorMsg
-            }
+            Write-DLError -Message "yt-dlp is not installed" -Hint "Install with: pip install yt-dlp"
             return
         }
 
@@ -138,8 +135,8 @@ function Get-YouTube {
         $IsPlaylist = $ContentInfo.IsPlaylist
         $VideoId = $ContentInfo.Id
 
-        # Zen: Breathing room at start
-        Write-Host ""
+        # Zen: Platform header
+        Write-DLPlatformHeader -Platform "YouTube" -Title "Downloading..." -Badges @($Quality)
 
         # Check history for duplicates
         if (-not $Force) {
@@ -171,7 +168,12 @@ function Get-YouTube {
         # Fetch metadata quietly
 
         try {
-            $MetadataJson = & yt-dlp --dump-json --no-download $Url 2>&1
+            # Fetch metadata using resolved yt-dlp path
+            if ($Script:YtDlpTool.Mode -eq "module") {
+                $MetadataJson = python -m yt_dlp --dump-json --no-download $Url 2>&1
+            } else {
+                $MetadataJson = & $Script:YtDlpTool.Path --dump-json --no-download $Url 2>&1
+            }
             $Metadata = $MetadataJson | ConvertFrom-Json
 
             $Title = $Metadata.title
@@ -274,8 +276,49 @@ function Get-YouTube {
         $TempStderr = [System.IO.Path]::GetTempFileName()
 
         try {
-            $Process = Start-Process -FilePath "yt-dlp" -ArgumentList $YtDlpArgs `
-                -NoNewWindow -PassThru -Wait -RedirectStandardError $TempStderr
+            # Phase 2: Progress Monitoring (Breathable & Animated)
+            Write-DLBreathingRoom -Lines 1
+            
+            # Convert List[string] to array for Start-Process
+            $ArgsArray = $YtDlpArgs.ToArray()
+            
+            # Determine invocation method based on resolved tool
+            if ($Script:YtDlpTool.Mode -eq "module") {
+                # For module mode, use python -m yt_dlp
+                $PythonArgs = @("-m", "yt_dlp") + $ArgsArray
+                $Process = Start-Process -FilePath "python" -ArgumentList $PythonArgs `
+                    -NoNewWindow -PassThru -RedirectStandardError $TempStderr
+            } else {
+                $Process = Start-Process -FilePath $Script:YtDlpTool.Path -ArgumentList $ArgsArray `
+                    -NoNewWindow -PassThru -RedirectStandardError $TempStderr
+            }
+            
+            $StartTime = Get-Date
+            $LastUpdate = $StartTime
+            
+            # Animation Loop
+            while (-not $Process.HasExited) {
+                # Update every 200ms for smooth animation
+                Start-Sleep -Milliseconds 200
+                
+                $CurrentTime = Get-Date
+                $ElapsedSeconds = [int]($CurrentTime - $StartTime).TotalSeconds
+                
+                # Update the animated bar (Indeterminate for now, as we parse logs in Phase 3)
+                Write-DLProgressBar -Current 0 -Total 0 -Message "Downloading..." -ElapsedSeconds $ElapsedSeconds
+                
+                # Show Stats Row (Fake for now, real parsing next)
+                if (($CurrentTime - $LastUpdate).TotalSeconds -ge 1) {
+                    $Stats = Write-DLStatsRow -Speed "..." -ETA "..." -Size "..."
+                     # If EXVS not available, print stats on same line (carriage return handled by ProgressBar usually)
+                     # But ProgressBar handles the line. We might need a second line for stats?
+                     # For now, let's stick to ProgressBar's built-in stats text
+                    $LastUpdate = $CurrentTime
+                }
+            }
+            
+            # Finalize progress
+            Write-DLProgressComplete
 
             if ($Process.ExitCode -ne 0) {
                 # Read stderr for diagnostics (Lesson 018: CLI Wrapper Fragility)
@@ -304,10 +347,16 @@ function Get-YouTube {
                 }
             }
 
-            # Zen: Clean completion
+            # Zen: Clean completion (Using Trophy Box per design mockup)
+            $TotalSize = 0
+            try {
+               $FileItem = Get-Item -Path $FinalPath -ErrorAction SilentlyContinue
+               if ($FileItem) { $TotalSize = $FileItem.Length }
+            } catch {}
 
-            # Zen: Minimal completion
-            Write-DLZenComplete -FilePath $FinalPath
+            $DurationStr = "{0:mm}m {0:ss}s" -f (Get-Date).Subtract($StartTime)
+
+            Write-DLComplete -FilePath $FinalPath -FileCount 1 -TotalSize $TotalSize -Duration $DurationStr -Title \"\ud83c\udfc6  Download Complete!\"
 
             return $FinalPath
         }

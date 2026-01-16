@@ -8,13 +8,20 @@
 param()
 
 function Test-IGPrerequisites {
-    $HasGalleryDL = $null -ne (Get-Command "gallery-dl" -ErrorAction SilentlyContinue)
+    <#
+    .SYNOPSIS
+        Checks if Instagram download prerequisites are available.
+    .DESCRIPTION
+        Uses centralized Resolve-DLTool for intelligent tool discovery.
+    #>
+    $GalleryDL = Resolve-DLTool -Name "gallery-dl"
     $HasInstaloader = $null -ne (Get-Command "instaloader" -ErrorAction SilentlyContinue)
 
     return @{
-        GalleryDL   = $HasGalleryDL
-        Instaloader = $HasInstaloader
-        CanDownload = $HasGalleryDL
+        GalleryDL       = $GalleryDL.Found
+        GalleryDLInfo   = $GalleryDL  # Rich info for debugging
+        Instaloader     = $HasInstaloader
+        CanDownload     = $GalleryDL.Found
     }
 }
 

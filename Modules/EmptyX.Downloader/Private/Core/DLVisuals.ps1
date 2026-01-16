@@ -21,6 +21,94 @@ function Test-EXVSAvailable {
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
+# NEW: WRITE-DLABOUTHEADER (Platform Unified Header)
+# ─────────────────────────────────────────────────────────────────────────────
+function Write-DLPlatformHeader {
+    <#
+    .SYNOPSIS
+        Displays a unified, breathable platform header with badges.
+    .PARAMETER Platform
+        Platform name (YouTube, TikTok, Instagram) for automatic icon selection.
+    .PARAMETER Title
+        Main title (Username or Video Title).
+    .PARAMETER Badges
+        Array of detail chips to display below title (e.g. ["4K", "Audio"]).
+    #>
+    param(
+        [ValidateSet("YouTube", "TikTok", "Instagram")]
+        [string]$Platform,
+        [string]$Title,
+        [string[]]$Badges
+    )
+
+    # Linux-like NerdFont Icons
+    $Icons = @{
+        "YouTube"   = [char]0xF167 # fa-youtube
+        "TikTok"    = [char]0xE709 # dev-kendo (closest linux-like) or fa-tiktok if avail. Using generic media for safety: 0xF001 (music) -> Let's use 0xE709 (distro-linux) style for 'TikTok' check
+        "Instagram" = [char]0xF16D # fa-instagram
+    }
+    # TikTok specific fix: fa-tiktok is 0xE07B in some sets, stick to safe music note if unsure, 
+    # but user asked for LINUX-LIKE. Let's use the explicit request:
+    if ($Platform -eq "TikTok") { $Icons["TikTok"] = [char]0xF001 } # fa-music (safe fallback)
+    
+    $Icon = $Icons[$Platform]
+    
+    Write-DLBreathingRoom -Lines 1
+    
+    if (Test-EXVSAvailable) {
+        # EXVS Header with badges
+        Write-SereneHeader -Title "$Platform" -Subtitle $Title -Icon $Icon -Badges $Badges
+    }
+    else {
+        # Fallback Breathable Design
+        $C = Get-SereneColor "Cyan"
+        $P = Get-SereneColor "Pink"
+        $G = Get-SereneColor "Gray"
+        $R = Get-SereneColor "Reset"
+        
+        Write-Host "  $C$Icon  $Platform$R   $G•$R   $Title"
+        Write-Host "  $G$('-' * 50)$R"
+        
+        if ($Badges) {
+            $BadgeStr = $Badges | ForEach-Object { "[$_]" }
+            Write-Host "  $P$($BadgeStr -join '   ')$R"
+        }
+    }
+    
+    Write-DLBreathingRoom -Lines 2
+}
+
+# ─────────────────────────────────────────────────────────────────────────────
+# NEW: WRITE-DLSTATSROW (Detailed Stats)
+# ─────────────────────────────────────────────────────────────────────────────
+function Write-DLStatsRow {
+    param(
+        [string]$Speed,
+        [string]$ETA,
+        [string]$Size
+    )
+    
+    $IconRocket = [char]0xF135 # nf-fa-rocket
+    $IconClock  = [char]0xF017 # nf-fa-clock_o
+    $IconBox    = [char]0xF487 # nf-oct-package
+    
+    $Parts = @()
+    if ($Speed) { $Parts += "$IconRocket $Speed" }
+    if ($ETA)   { $Parts += "$IconClock $ETA" }
+    if ($Size)  { $Parts += "$IconBox $Size" }
+    
+    return ($Parts -join "   •   ")
+}
+
+# ─────────────────────────────────────────────────────────────────────────────
+# NEW: WRITE-DLBREATHINGROOM (Whitespace Helper)
+# ─────────────────────────────────────────────────────────────────────────────
+function Write-DLBreathingRoom {
+    param([int]$Lines = 1)
+    for ($i=0; $i -lt $Lines; $i++) { Write-Host "" }
+}
+
+# ─────────────────────────────────────────────────────────────────────────────
 # HELPER: Test Spinner Availability
 # ─────────────────────────────────────────────────────────────────────────────
 function Test-SpinnerAvailable {
@@ -599,22 +687,44 @@ function Write-DLComplete {
         Duration string (e.g., "04m 32s").
     .PARAMETER DownloadSpeed
         Speed string (e.g., "2.3 MB/s") or calculated from TotalSize and Duration.
+    .PARAMETER Title
+        Custom title for the completion box (defaults to "Download Complete!").
     #>
     param(
         [Parameter(Mandatory)][string]$FilePath,
         [int]$FileCount,
         [long]$TotalSize,
         [string]$Duration,
-        [string]$DownloadSpeed
+        [string]$DownloadSpeed,
+        [string]$Title = "Download Complete!"
     )
 
-    # Icons
-    $IconTrophy = [char]0xF091  # nf-fa-trophy
-    $IconFolder = [char]0xF07B  # nf-fa-folder
-    $IconFiles = [char]0xF0C5  # nf-fa-files_o
-    $IconBox = [char]0xF487  # nf-oct-package
-    $IconClock = [char]0xF017  # nf-fa-clock_o
-    $IconSpeed = [char]0xF201  # nf-fa-line_chart (speed indicator)
+    # Auto-Calculate Speed if missing
+    if (-not $DownloadSpeed -and $TotalSize -gt 0 -and $Duration) {
+        try {
+            # Duration format: "04m 32s"
+            if ($Duration -match "(\d+)m\s+(\d+)s") {
+                $Min = [int]$Matches[1]
+                $Sec = [int]$Matches[2]
+                $TotalSeconds = ($Min * 60) + $Sec
+                
+                if ($TotalSeconds -gt 0) {
+                    $Bps = $TotalSize / $TotalSeconds
+                    if ($Bps -ge 1MB) { $DownloadSpeed = "{0:N1} MB/s" -f ($Bps / 1MB) }
+                    else { $DownloadSpeed = "{0:N0} KB/s" -f ($Bps / 1KB) }
+                }
+            }
+        } catch {}
+    }
+
+    # Icons (Emoji for mockup compliance)
+    $IconSparkles = "✨"  # Mission Accomplished
+    $IconTrophy = "🏆"   # Download Complete
+    $IconFolder = "📂"   # Folder
+    $IconVideo = "📹"    # Videos
+    $IconPhoto = "🖼️"    # Photos  
+    $IconBox = "📦"      # Package/Size
+    $IconClock = "⏱️"    # Duration
 
     # Format file size if provided  
     $SizeStr = ""
@@ -637,16 +747,15 @@ function Write-DLComplete {
         
         # Stats line with available data
         $StatsLine = @()
-        if ($FileCount -gt 0) { $StatsLine += "$IconFiles $FileCount files" }
+        if ($FileCount -gt 0) { $StatsLine += "$FileCount files" }
         if ($SizeStr) { $StatsLine += "$IconBox $SizeStr" }
         if ($Duration) { $StatsLine += "$IconClock $Duration" }
-        if ($DownloadSpeed) { $StatsLine += "$IconSpeed $DownloadSpeed" }
         
         if ($StatsLine.Count -gt 0) {
             $Content += ($StatsLine -join "  │  ")
         }
 
-        Write-SereneBox -Title "$IconTrophy Download Complete!" -Content $Content -Style "green"
+        Write-SereneBox -Title $Title -Content $Content -Style "green"
     }
     else {
         # Fallback with ANSI colors
@@ -656,24 +765,24 @@ function Write-DLComplete {
         $R = Get-SereneColor "Reset"
 
         Write-Host ""
-        Write-Host ($G + "╔═══════════════════════════════════════════════════════════════╗" + $R)
-        Write-Host ($G + "║  $IconTrophy  DOWNLOAD COMPLETE!                                    ║" + $R)
-        Write-Host ($G + "╠═══════════════════════════════════════════════════════════════╣" + $R)
-        Write-Host ($G + "║  " + $R + "$IconFolder " + $C + $FilePath.PadRight(55) + $G + "  ║" + $R)
+        Write-Host ($G + "╔══════════════════════════════════════════════════════════╗" + $R)
+        Write-Host ($G + "║  $Title                                ║" + $R)
+        Write-Host ($G + "║                                                          ║" + $R)
+        Write-Host ($G + "║  " + $R + "$IconFolder " + $C + $FilePath.PadRight(48) + $G + "  ║" + $R)
+        Write-Host ($G + "║  " + $Gr + ("─" * 56) + $G + "  ║" + $R)
         
         # Stats row
         $Stats = @()
-        if ($FileCount -gt 0) { $Stats += "$IconFiles $FileCount files" }
+        if ($FileCount -gt 0) { $Stats += "$FileCount files" }
         if ($SizeStr) { $Stats += "$IconBox $SizeStr" }
         if ($Duration) { $Stats += "$IconClock $Duration" }
-        if ($DownloadSpeed) { $Stats += "$IconSpeed $DownloadSpeed" }
         
         if ($Stats.Count -gt 0) {
-            $StatsRow = ($Stats -join "  │  ")
-            Write-Host ($G + "║  " + $Gr + $StatsRow.PadRight(59) + $G + "  ║" + $R)
+            $StatsRow = ($Stats -join "   │   ")
+            Write-Host ($G + "║  " + $Gr + $StatsRow.PadRight(56) + $G + "  ║" + $R)
         }
         
-        Write-Host ($G + "╚═══════════════════════════════════════════════════════════════╝" + $R)
+        Write-Host ($G + "╚══════════════════════════════════════════════════════════╝" + $R)
         Write-Host ""
     }
 }
@@ -683,10 +792,19 @@ function Write-DLComplete {
 # ─────────────────────────────────────────────────────────────────────────────
 function Write-DLError {
     param(
-        [Parameter(Mandatory)][string]$Message,
+        [string]$Message,
         [string]$Hint,
         [System.Management.Automation.ErrorRecord]$ErrorRecord
     )
+
+    # Null-safe message resolution (prevents empty error panels)
+    if ([string]::IsNullOrWhiteSpace($Message)) {
+        if ($ErrorRecord) {
+            $Message = $ErrorRecord.Exception.Message
+        } else {
+            $Message = "An unexpected error occurred"
+        }
+    }
 
     $IconError = [char]0xF057 # nf-fa-times_circle
     $IconBulb = [char]0xF0EB # nf-fa-lightbulb_o

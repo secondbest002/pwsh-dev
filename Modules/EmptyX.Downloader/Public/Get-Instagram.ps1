@@ -111,11 +111,8 @@ function Get-Instagram {
         }
 
         # Minimal header (Clean Design - no clutter)
-        Write-Host ""
-        $IconIG = [char]0xF16D  # nf-fa-instagram
-        Write-Host "  $IconIG " -NoNewline -ForegroundColor Magenta
-        Write-Host "@$Username" -ForegroundColor White
-        Write-Host ""
+        # Unified Platform Header (Breathable & Clean)
+        Write-DLPlatformHeader -Platform "Instagram" -Title "@$Username" -Badges @("Posts", "Stories")
 
         # Check for duplicates in history
         if (-not $Force) {
@@ -199,7 +196,7 @@ function Get-Instagram {
             }
 
             # Success message with trophy celebration
-            Write-DLComplete -FilePath $OutputPath -FileCount $FileCount -TotalSize $TotalSize -Duration $DurationStr
+            Write-DLComplete -FilePath $OutputPath -FileCount $FileCount -TotalSize $TotalSize -Duration $DurationStr -Title "`ud83c`udfc6  Collection Saved"
 
             if ($PassThru) {
                 Write-Output $Result

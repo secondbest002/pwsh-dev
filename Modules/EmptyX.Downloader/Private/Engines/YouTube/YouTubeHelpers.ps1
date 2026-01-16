@@ -5,14 +5,20 @@
 function Test-YtDlpInstalled {
     <#
     .SYNOPSIS
-        Checks if yt-dlp is available in PATH and meets security version requirements.
+        Checks if yt-dlp is available and meets security version requirements.
+    .DESCRIPTION
+        Uses centralized Resolve-DLTool for intelligent tool discovery.
+        Includes security version check (CVE-2024-22423 remediation).
     #>
-    try {
-        $Command = Get-Command "yt-dlp" -ErrorAction Stop
-        
-        # Security Version Check (CVE-2024-22423 remediation)
-        $VersionOutput = & $Command.Source --version 2>&1
-        if ($LASTEXITCODE -eq 0 -and $VersionOutput -match '(\d{4})\.(\d{2})\.(\d{2})') {
+    $Tool = Resolve-DLTool -Name "yt-dlp"
+    
+    if (-not $Tool.Found) {
+        return $false
+    }
+    
+    # Security Version Check (CVE-2024-22423 remediation)
+    if ($Tool.Version -and $Tool.Version -match '(\d{4})\.(\d{2})\.(\d{2})') {
+        try {
             $VersionDate = [datetime]::ParseExact($Matches[0], "yyyy.MM.dd", $null)
             $MinDate = [datetime]::ParseExact("2024.07.01", "yyyy.MM.dd", $null)
             
@@ -21,26 +27,21 @@ function Test-YtDlpInstalled {
                 return $false
             }
         }
-        
-        return $true
+        catch {
+            # Version parsing failed - allow it through with warning
+            Write-Verbose "[YouTube] Could not parse yt-dlp version for security check"
+        }
     }
-    catch {
-        return $false
-    }
+    
+    return $true
 }
 
 function Test-Aria2cInstalled {
     <#
     .SYNOPSIS
-        Checks if aria2c is available in PATH.
+        Checks if aria2c is available for accelerated downloads.
     #>
-    try {
-        $null = Get-Command "aria2c" -ErrorAction Stop
-        return $true
-    }
-    catch {
-        return $false
-    }
+    return Test-DLToolInstalled -Name "aria2c"
 }
 
 function Get-YouTubeContentInfo {

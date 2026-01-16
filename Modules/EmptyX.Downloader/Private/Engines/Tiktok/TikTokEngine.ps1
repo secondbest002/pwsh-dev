@@ -18,6 +18,14 @@ function Invoke-TikTokHarvest {
         [int]$Limit = 0
     )
 
+    # Check for yt-dlp availability using centralized resolver
+    $YtDlp = Resolve-DLTool -Name "yt-dlp"
+    if (-not $YtDlp.Found) {
+        Write-DLError -Message "yt-dlp is required for TikTok scouting" `
+            -Hint "Install with: pip install yt-dlp"
+        return @()
+    }
+
     $TikTokUrl = "https://www.tiktok.com/@$Username"
 
     # EXVS: Show spinner during discovery (pipe to Out-Null to prevent capture in return)
@@ -43,8 +51,12 @@ function Invoke-TikTokHarvest {
     }
 
     try {
-        # Execute yt-dlp to get video IDs
-        $Ids = & yt-dlp @YtDlpArgs 2>$null
+        # Execute yt-dlp using resolved path/mode
+        if ($YtDlp.Mode -eq "module") {
+            $Ids = python -m yt_dlp @YtDlpArgs 2>$null
+        } else {
+            $Ids = & $YtDlp.Path @YtDlpArgs 2>$null
+        }
 
         if (-not $Ids) {
             Write-SereneLog -Message "$(Get-EXGlyph 'Warning') No videos found or profile private for @$Username" -Style Warning
@@ -57,7 +69,8 @@ function Invoke-TikTokHarvest {
         return $FullUrls
     }
     catch {
-        Write-SereneLog -Message "$(Get-EXGlyph 'Error') Scouting failed: $($_.Exception.Message)" -Style Error
+        Write-DLError -Message "Scouting failed: $($_.Exception.Message)" `
+            -Hint "Check cookies file and network connection"
         return @()
     }
 }
@@ -128,6 +141,7 @@ function Invoke-TikTokDownloadMultitok {
     # --no-folders is critical for us to control the structure via PowerShell
     # Use List[string] for dynamic argument building
     $MultiArgs = [System.Collections.Generic.List[string]]::new()
+    $MultiArgs.Add("-u") # Force unbuffered output for live piping
     $MultiArgs.Add($MultitokPath)
     $MultiArgs.Add("--links")
     $MultiArgs.Add($LinksFile)
@@ -150,12 +164,60 @@ function Invoke-TikTokDownloadMultitok {
 
     Write-SereneLog -Message "$(Get-EXGlyph 'Download') Harvester Active (Multitok)..." -Style Info
 
+    $BucketStats = @{
+        Downloaded = 0
+        Skipped    = 0
+        Failed     = 0
+        Bytes      = 0
+    }
+
     try {
         # Set UTF-8 encoding for Python subprocess to support NerdFont icons
         $env:PYTHONIOENCODING = "utf-8"
         
-        # Direct invocation for live progress streaming
-        python @MultiArgs
+        # Capture all output and filter intelligently
+        $InSummaryPanel = $false
+        & python @MultiArgs | ForEach-Object {
+            $Line = $_
+            
+            # Detect start of Harvest Summary panel (suppress it)
+            if ($Line -match '╭.*Harvest Summary') {
+                $InSummaryPanel = $true
+                return
+            }
+            
+            # Detect end of panel
+            if ($InSummaryPanel -and $Line -match '╰') {
+                $InSummaryPanel = $false
+                return
+            }
+            
+            # Skip lines inside summary panel
+            if ($InSummaryPanel) { return }
+            
+            # Parse stats JSON (silent)
+            if ($Line -match '__EXVS_STATS__:(.*)') {
+                try {
+                    $Json = $Matches[1]
+                    $Data = $Json | ConvertFrom-Json
+                    
+                    $BucketStats.Downloaded += $Data.downloaded
+                    $BucketStats.Skipped    += $Data.skipped
+                    $BucketStats.Failed     += $Data.failed
+                    $BucketStats.Bytes      += $Data.bytes
+                } catch {
+                    Write-Verbose "Failed to parse stats JSON: $_"
+                }
+                return
+            }
+            
+            # Pass through progress updates only
+            if ($Line -match '(Downloading|Processing|Downloaded|Skipped)' -or $Line.Trim().Length -eq 0) {
+                # Suppress to keep output clean for PowerShell Trophy Box
+                return
+            }
+        }
+
         $ExitCode = $LASTEXITCODE
 
         if ($ExitCode -eq 0) {
@@ -165,9 +227,12 @@ function Invoke-TikTokDownloadMultitok {
         else {
             Write-SereneLog -Message "$(Get-EXGlyph 'Warning') Harvester finished with exit code $ExitCode" -Style Warning
         }
+
+        return [PSCustomObject]$BucketStats
     }
     catch {
         Write-SereneLog -Message "$(Get-EXGlyph 'Error') Harvester error: $($_.Exception.Message)" -Style Error
+        return [PSCustomObject]$BucketStats
     }
     finally {
         if (Test-Path -Path $LinksFile) {
@@ -244,6 +309,14 @@ function Invoke-TikTokDownload {
     $BucketSize = 30
     $Total = $Urls.Count
     $Buckets = [Math]::Ceiling($Total / $BucketSize)
+    
+    # Track Session Stats
+    $SessionStats = @{
+        Downloaded = 0
+        Skipped    = 0
+        Failed     = 0
+        Bytes      = 0
+    }
 
     for ($i = 0; $i -lt $Total; $i += $BucketSize) {
         $EndIndex = [Math]::Min($i + $BucketSize - 1, $Total - 1)
@@ -269,7 +342,14 @@ function Invoke-TikTokDownload {
             Write-SereneProgress -Current $BucketNum -Total $Buckets -Label "$(Get-EXGlyph 'Download') Bucket $BucketNum of $Buckets" -Color "auto"
         }
 
-        Invoke-TikTokDownloadMultitok -Urls @($CurrentBucket) -OutputPath $OutputPath -NoWatermark:$NoWatermark
+        $BucketRes = Invoke-TikTokDownloadMultitok -Urls @($CurrentBucket) -OutputPath $OutputPath -NoWatermark:$NoWatermark
+        
+        if ($BucketRes) {
+            $SessionStats.Downloaded += $BucketRes.Downloaded
+            $SessionStats.Skipped    += $BucketRes.Skipped
+            $SessionStats.Failed     += $BucketRes.Failed
+            $SessionStats.Bytes      += $BucketRes.Bytes
+        }
 
         # Pause between buckets (Layer 2 Safety) with EXVS spinner
         if (($i + $BucketSize) -lt $Total) {
@@ -281,6 +361,7 @@ function Invoke-TikTokDownload {
     }
 
     Write-SereneLog -Message "$(Get-EXGlyph 'Success') Mission accomplished for @$Username." -Style Success
+    return [PSCustomObject]$SessionStats
 }
 
 # ─────────────────────────────────────────────────────────────────────────────

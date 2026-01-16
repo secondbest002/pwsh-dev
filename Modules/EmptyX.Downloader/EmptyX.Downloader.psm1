@@ -22,6 +22,7 @@ foreach ($Module in $RequiredModules) {
 $PrivateCorePath = Join-Path $PSScriptRoot "Private\Core"
 $CoreModules = @(
     "Config.ps1",      # Must load first - others depend on config
+    "DLToolResolver.ps1", # Centralized external tool resolution (yt-dlp, gallery-dl, etc.)
     "DLVisuals.ps1",   # Visual layer - load early for other modules
     "History.ps1",     # Depends on config for history path
     "Sorter.ps1",      # Depends on config for sort patterns

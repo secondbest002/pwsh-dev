@@ -46,7 +46,7 @@ function Invoke-IGDownloadGalleryDL {
 
     $GalleryArgs.AddRange([string[]]@(
             "https://www.instagram.com/$Username/",
-            "-d", $OutputPath,
+            "-d", "`"$OutputPath`"",  # Quote path for spaces (Lesson 017)
             "--write-metadata",
             "--no-skip",
             "--sleep", "5.0-12.0",   # baseline micro-pacing (random 5-12 seconds)

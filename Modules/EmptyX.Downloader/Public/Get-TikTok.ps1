@@ -61,24 +61,18 @@
         if (-not (Test-Path -Path $Output)) {
             New-Item -ItemType Directory -Path $Output -Force | Out-Null
         }
-
-        # Phase 1: Init
-        # Write-DLPhase -CurrentPhase "Init"
+        
+        $StartTime = Get-Date
 
         # Dispatch to the Engine
-        Write-SereneLog -Message "$(Get-EXGlyph 'Upload') Initializing Smart Harvest for @$TargetUser" -Style Info
+        Write-DLPlatformHeader -Platform "TikTok" -Title "@$TargetUser" -Badges @("Harvest", "Bulk")
 
         # Call the core engine
         try {
-            # Phase 2 & 3: Scan + Download (handled by engine)
-            # Write-DLPhase -CurrentPhase "Download"
-
-            # Execute Download
-            Invoke-TikTokDownload -Username $TargetUser -OutputPath $Output -Limit $Limit
+            # Execute Download and Capture Stats
+            $Stats = Invoke-TikTokDownload -Username $TargetUser -OutputPath $Output -Limit $Limit
             
-            # Phase 4: Sort (stitching)
-            # Write-DLPhase -CurrentPhase "Sort"
-
+            
             # Post-Process: Stitching
             if ($Stitch) {
                 Write-SereneLog -Message "$(Get-EXGlyph 'Video') Stitching Mode Active..." -Style Muted
@@ -109,33 +103,26 @@
                 }
             }
 
-            # Phase 5: Done - EXVS Storage Summary
-            # Write-DLPhase -CurrentPhase "Done"
-            
-            # EXVS: Breathable storage breakdown
-            try {
+            # Completion: Trophy Box
+            $Duration = (Get-Date) - $StartTime
+            $DurationStr = "{0:mm}m {0:ss}s" -f $Duration
+
+            # Fallback scan if stats missing (e.g. valid engine return but empty)
+            $FileCount = if ($Stats) { $Stats.Downloaded } else { 0 }
+            $TotalSize = if ($Stats) { $Stats.Bytes } else { 0 }
+
+            if (-not $Stats -or $FileCount -eq 0) {
+                # Scan filesystem as fallback
                 $DownloadedFiles = Get-ChildItem -Path $Output -Recurse -File -ErrorAction SilentlyContinue
-                if ($DownloadedFiles -and $DownloadedFiles.Count -gt 0) {
+                if ($DownloadedFiles) {
                     $TotalSize = ($DownloadedFiles | Measure-Object -Property Length -Sum).Sum
-                    $VideoCount = @($DownloadedFiles | Where-Object { $_.Extension -eq ".mp4" }).Count
-                    $PhotoCount = @($DownloadedFiles | Where-Object { $_.Extension -eq ".jpeg" -or $_.Extension -eq ".jpg" }).Count
-                    
-                    # Display breakdown if EXVS available
-                    if ((Get-Command Write-SereneBreakdown -ErrorAction SilentlyContinue) -and ($VideoCount + $PhotoCount) -gt 0) {
-                        Write-SereneBreakdown -Title "󰛊 Storage Breakdown" -Items @(
-                            @{ label = "Videos (.mp4)"; value = $VideoCount; total = $DownloadedFiles.Count; color = "accent" }
-                            @{ label = "Photos (.jpeg)"; value = $PhotoCount; total = $DownloadedFiles.Count; color = "success" }
-                        )
-                    }
-                    
-                    # Human-readable size
-                    $SizeDisplay = if ($TotalSize -gt 1GB) { "{0:N2} GB" -f ($TotalSize / 1GB) } 
-                                   else { "{0:N1} MB" -f ($TotalSize / 1MB) }
-                    Write-SereneLog -Message "󰛊 Total: $SizeDisplay ($($DownloadedFiles.Count) files in $Output)" -Style Muted
+                    $FileCount = $DownloadedFiles.Count
                 }
-            } catch {
-                # Headless-safe: Silent fallback if EXVS unavailable
             }
+            
+            # Trophy Box (Mission Accomplished for bulk tasks)
+            Write-DLBreathingRoom -Lines 2
+            Write-DLComplete -FilePath $Output -FileCount $FileCount -TotalSize $TotalSize -Duration $DurationStr -Title "✨  Mission Accomplished"
         }
         catch {
             Write-SereneLog -Message "$(Get-EXGlyph 'Error') TikTok download failed: $($_.Exception.Message)" -Style Error
