@@ -119,5 +119,103 @@ function Get-YtDlpQualityFormat {
         return $Formats[$Quality]
     }
 
+
     return $Formats["best"]
+}
+
+function Get-YouTubeMetadata {
+    <#
+    .SYNOPSIS
+        Retrieves detailed metadata for a video using yt-dlp.
+    .DESCRIPTION
+        Parses the JSON output from --dump-json to extract high-density info
+        like resolution, codecs, subscriber count, and thumbnail URL.
+    #>
+    param(
+        [string]$Url,
+        [Parameter(Mandatory)]
+        $ToolPath,
+        [string]$CookiesPath
+    )
+
+    try {
+        # Determine invocation command
+        $Command = if ($ToolPath.Mode -eq "module") { "python" } else { $ToolPath.Path }
+        
+        # Build arguments list with cookies if provided
+        if ($ToolPath.Mode -eq "module") {
+            $ArgsList = @("-m", "yt_dlp", "--dump-json", "--no-download")
+        }
+        else {
+            $ArgsList = @("--dump-json", "--no-download")
+        }
+        
+        # Add cookies if available
+        if ($CookiesPath -and (Test-Path $CookiesPath)) {
+            $ArgsList += @("--cookies", $CookiesPath)
+        }
+        
+        # Add URL last
+        $ArgsList += $Url
+        
+        # Direct invocation for JSON capturing (simpler and more reliable)
+        $JsonContent = & $Command $ArgsList 2>$null
+        $Data = $JsonContent | ConvertFrom-Json
+
+        if (-not $Data) { return $null }
+
+        # Parse High Density Info
+        return @{
+            Title       = $Data.title
+            Channel     = $Data.uploader
+            Subscribers = if ($Data.channel_follower_count) { "{0:N0}" -f $Data.channel_follower_count } else { "Unknown" }
+            Duration    = $Data.duration_string
+            UploadDate  = $Data.upload_date
+            ViewCount   = if ($Data.view_count) { "{0:N0}" -f $Data.view_count } else { "Unknown" }
+            Thumbnail   = $Data.thumbnail
+            Resolution  = if ($Data.height) { "$($Data.height)p" } else { "Unknown" }
+            FPS         = if ($Data.fps) { "$($Data.fps)fps" } else { "" }
+            VideoCodec  = $Data.vcodec
+            AudioCodec  = $Data.acodec
+            FilesizeEst = if ($Data.filesize_approx) { $Data.filesize_approx } elseif ($Data.filesize) { $Data.filesize } else { 0 }
+        }
+    }
+    catch {
+        Write-Verbose "[Get-YouTubeMetadata] Failed: $_"
+        return $null
+    }
+}
+
+function Parse-YtDlpOutput {
+    <#
+    .SYNOPSIS
+        Parses a single line of yt-dlp output.
+    #>
+    param([string]$Line)
+
+    # Regex for standard progress
+    # [download]  45.0% of 100.00MiB at 5.25MiB/s ETA 00:15
+    $Pattern = '\[download\]\s+(\d+\.?\d*)%\s+of\s+(?:~)?(\S+)\s+at\s+(\S+)\s+ETA\s+(\S+)'
+    
+    if ($Line -match $Pattern) {
+        return @{
+            Type    = "Progress"
+            Percent = [double]$Matches[1]
+            Size    = $Matches[2]
+            Speed   = $Matches[3]
+            ETA     = $Matches[4]
+        }
+    }
+    
+    # Regex for textual status
+    # [youtube] Extracting URL: ...
+    if ($Line -match '^\[(\w+)\]\s+(.+)$') {
+        return @{
+            Type    = "Status"
+            Module  = $Matches[1]
+            Message = $Matches[2]
+        }
+    }
+
+    return $null
 }

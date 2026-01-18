@@ -95,10 +95,11 @@ Before ANY code execution, verify:
    ⚙️ Enforcement: [maximum / high / low]
    
    Mandatory Tools:
-   - sequential-thinking: ✅ (min thoughts: [from policy])
-   - perplexity-ask: ✅ (required for: [from policy])
+   - sequential-thinking: ✅ (Policy 05: Min 6 thoughts for >3 complexity)
+   - perplexity-ask: ✅ (Policy 05: Required for unknown APIs)
    
    Active Validators:
+   - Protocol 05: ✅ (Cognitive Standards Enforced)
    - VerbNoun: ✅ (Approved verb enforcement)
    - EXVS: ✅ (No Write-Host in EmptyX modules)
    - ErrorHandling: ✅ (try/catch for risky ops)

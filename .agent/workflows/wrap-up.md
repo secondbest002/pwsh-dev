@@ -39,7 +39,7 @@ description: Formalize the end of a coding session (Clean, Document, Commit).
     - If valid, ask the user: "Should I formalize [Topic] into a lesson file?"
     - Proceed only after capturing necessary wisdom.
 
-### 2.5. 📝 Session Checkpointing (Flight Log)
+### 2.5. 📝 Session Checkpointing & Transfer
 // turbo
 1. **Update Scratchpad**: Call `Update-EXSessionFocus -Focus [Current Task]` and `Set-EXMemory` for any module-specific successes.
 2. **Generate Session Log Filename**: `YYYY-MM-DD-session-XX.md` (increment XX based on existing logs for today).
@@ -57,7 +57,10 @@ description: Formalize the end of a coding session (Clean, Document, Commit).
    !checkpoint ]]
    ```
 3. **Save to**: `.agent/memories/session_logs/[filename]`.
-4. **Include**: Brief summary of work done, key decisions, and next steps.
+4. **Generate Transfer Context**:
+   - Create/Update `.agent/temp/CONTEXT_TRANSFER.md`.
+   - Content: A high-level summary meant for the *next* agent. "We left off at step X. Beware of Y."
+   - **User Instruction**: "To start next session, copy content from `.agent/temp/CONTEXT_TRANSFER.md`."
 
 ### 3. 📝 Progress Preservation
 - **Task Status**: Mark completed items in `task.md`.

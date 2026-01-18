@@ -196,7 +196,7 @@ function Get-Instagram {
             }
 
             # Success message with trophy celebration
-            Write-DLComplete -FilePath $OutputPath -FileCount $FileCount -TotalSize $TotalSize -Duration $DurationStr -Title "`ud83c`udfc6  Collection Saved"
+            Write-DLComplete -FilePath $OutputPath -FileCount $FileCount -TotalSize $TotalSize -Duration $DurationStr -Title "Collection Saved"
 
             if ($PassThru) {
                 Write-Output $Result

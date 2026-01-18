@@ -108,13 +108,32 @@ function Get-DLSortedPath {
 
         [string]$Channel = "Unknown",
 
-        [datetime]$Date = (Get-Date),
+        [object]$Date = (Get-Date),
 
         [string]$BasePath,
 
         [ValidateSet("ByDate", "ByChannel", "ByPlatform", "ByFormat", "Custom")]
         [string]$Pattern
     )
+
+    # Normalize Date input (Handle YYYYMMDD strings from yt-dlp)
+    if ($Date -is [string] -and $Date -match '^\d{8}$') {
+        try {
+            $Date = [DateTime]::ParseExact($Date, 'yyyyMMdd', [System.Globalization.CultureInfo]::InvariantCulture)
+        }
+        catch {
+            $Date = Get-Date
+        }
+    }
+    elseif ($Date -is [string]) {
+        # Try generic parse
+        if (-not [DateTime]::TryParse($Date, [ref]$Date)) {
+            $Date = Get-Date
+        }
+    }
+    elseif ($Date -isnot [DateTime]) {
+        $Date = Get-Date
+    }
 
     # Get defaults from config
     if (-not $BasePath) {
