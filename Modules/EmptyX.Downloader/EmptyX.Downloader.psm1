@@ -6,7 +6,7 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # [1] DEPENDENCY CHECK
 # ─────────────────────────────────────────────────────────────────────────────
-$RequiredModules = @('EmptyX.Core', 'EmptyX.Theme')
+$RequiredModules = @('EmptyX.Core')
 foreach ($Module in $RequiredModules) {
     if (-not (Get-Module -ListAvailable $Module)) {
         Write-Warning "[Downloader] Required module '$Module' not found. Some features may be limited."
@@ -23,7 +23,7 @@ $PrivateCorePath = Join-Path $PSScriptRoot "Private\Core"
 $CoreModules = @(
     "Config.ps1",      # Must load first - others depend on config
     "DLToolResolver.ps1", # Centralized external tool resolution (yt-dlp, gallery-dl, etc.)
-    "DLVisuals.ps1",   # Visual layer - load early for other modules
+    "PythonEnv.ps1",   # Python Virtual Environment Manager
     "History.ps1",     # Depends on config for history path
     "Sorter.ps1",      # Depends on config for sort patterns
     "Registry.ps1",    # Engine discovery system
@@ -116,6 +116,7 @@ $Script:DLInitialized = $false
 try {
     Initialize-DLConfig
     Initialize-DLHistory
+    Initialize-DLPython
     $Script:DLInitialized = $true
 
     # Fire initialization event if EmptyX.Core is available

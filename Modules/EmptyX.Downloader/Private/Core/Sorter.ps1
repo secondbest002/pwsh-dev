@@ -108,17 +108,35 @@ function Get-DLSortedPath {
 
         [string]$Channel = "Unknown",
 
-        [datetime]$Date = (Get-Date),
+        [object]$Date = (Get-Date),
 
         [string]$BasePath,
 
-        [ValidateSet("ByDate", "ByChannel", "ByPlatform", "ByFormat", "Custom")]
-        [string]$Pattern
+        [ValidateSet("ByDate", "ByChannel", "ByPlatform", "ByFormat", "Custom", "Smart")]
+        [string]$Pattern,
+
+        # When set, returns path only without creating directories
+        # Use for path calculation/display; omit during actual download
+        [switch]$NoCreate
     )
 
-    # Get defaults from config
-    if (-not $BasePath) {
-        $BasePath = Get-DLConfig -Key "DefaultPath"
+    # Normalize Date input (Handle YYYYMMDD strings from yt-dlp)
+    if ($Date -is [string] -and $Date -match '^\d{8}$') {
+        try {
+            $Date = [DateTime]::ParseExact($Date, 'yyyyMMdd', [System.Globalization.CultureInfo]::InvariantCulture)
+        }
+        catch {
+            $Date = Get-Date
+        }
+    }
+    elseif ($Date -is [string]) {
+        # Try generic parse
+        if (-not [DateTime]::TryParse($Date, [ref]$Date)) {
+            $Date = Get-Date
+        }
+    }
+    elseif ($Date -isnot [DateTime]) {
+        $Date = Get-Date
     }
 
     if (-not $Pattern) {
@@ -129,8 +147,41 @@ function Get-DLSortedPath {
     if ($Pattern -eq "Custom") {
         $Template = Get-DLConfig -Key "CustomPattern"
     }
+    elseif ($Pattern -eq "Smart") {
+        # Smart Logic: Platform-Specific Behavior
+        switch ($Platform) {
+            "YouTube" {
+                # YouTube is handled by Get-YouTube.ps1 using YouTubePath
+                # Sorter here provides fallback/reporting path
+                # Flat structure: "Title.ext"
+                $Template = "{Title}.{ext}"
+                $BasePath = Get-DLConfig -Key "YouTubePath"
+            }
+            "Instagram" {
+                # Structure: InstagramPath\User\Type\File
+                $Template = "{Channel}\{Format}\{Title}.{ext}"
+                $BasePath = Get-DLConfig -Key "InstagramPath"
+            }
+            "TikTok" {
+                # Structure: TikTokPath\User\Type\File
+                $Template = "{Channel}\{Format}\{Title}.{ext}"
+                $BasePath = Get-DLConfig -Key "TikTokPath"
+            }
+            Default {
+                # Fail-fast: Unknown platforms should be handled explicitly
+                throw "Unknown platform '$Platform'. Supported: YouTube, Instagram, TikTok."
+            }
+        }
+    }
     else {
         $Template = $Script:DLSortPatterns[$Pattern]
+    }
+    
+    # -----------------------------------------------------------
+    # CRITICAL: If Smart pattern logic didn't trigger (Default case)
+    # or other patterns, ensure BasePath has a value.
+    if (-not $BasePath) {
+        $BasePath = Get-DLConfig -Key "DefaultPath"
     }
 
     # Prepare extension
@@ -157,10 +208,12 @@ function Get-DLSortedPath {
     # Build full path
     $FullPath = Join-Path $BasePath $RelativePath
 
-    # Ensure directory exists
-    $Directory = Split-Path $FullPath -Parent
-    if (-not (Test-Path $Directory)) {
-        New-Item -Path $Directory -ItemType Directory -Force | Out-Null
+    # Only create directory if NOT in NoCreate mode
+    if (-not $NoCreate) {
+        $Directory = Split-Path $FullPath -Parent
+        if (-not (Test-Path $Directory)) {
+            New-Item -Path $Directory -ItemType Directory -Force | Out-Null
+        }
     }
 
     return $FullPath
@@ -198,10 +251,10 @@ function Get-DLAvailablePatterns {
         }
 
         $Results.Add([PSCustomObject]@{
-            Name     = $PatternName
-            Template = $Template
-            Example  = $Example
-        })
+                Name     = $PatternName
+                Template = $Template
+                Example  = $Example
+            })
     }
 
     # Add custom if set
@@ -213,10 +266,10 @@ function Get-DLAvailablePatterns {
         }
 
         $Results.Add([PSCustomObject]@{
-            Name     = "Custom"
-            Template = $CustomPattern
-            Example  = $Example
-        })
+                Name     = "Custom"
+                Template = $CustomPattern
+                Example  = $Example
+            })
     }
 
     return $Results

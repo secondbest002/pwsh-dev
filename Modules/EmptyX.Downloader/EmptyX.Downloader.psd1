@@ -53,8 +53,6 @@
         'Get-SafetyStatus',
         'New-SafetyStrike',
         'Reset-SafetyStatus',
-        # Visuals
-        'Write-DLStatus',
         # Watcher
         'Add-DLSubscription',
         'Get-DLSubscription',

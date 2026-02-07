@@ -15,9 +15,14 @@ $Script:DLDefaultConfig = @{
     # Download location settings
     DefaultPath          = "F:\Videos"
 
-    # Smart sorting pattern: ByDate, ByChannel, ByPlatform, ByFormat, Custom
-    SortPattern          = "ByDate"
+    # Smart sorting pattern: ByDate, ByChannel, ByPlatform, ByFormat, Custom, Smart
+    SortPattern          = "Smart"
     CustomPattern        = "{Year}\{Month}\{Title}.{ext}"
+
+    # Platform-Specific Paths (Smart Sorting)
+    YouTubePath          = "F:\Videos"
+    InstagramPath        = "F:\Instagram"
+    TikTokPath           = "F:\TikTok"
 
     # History settings
     HistoryPath          = [System.IO.Path]::Combine($env:APPDATA, "EmptyX", "Downloader", "history.json")
@@ -163,6 +168,7 @@ function Get-DLConfig {
         [Parameter(Position = 0)]
         [ValidateSet(
             "DefaultPath", "SortPattern", "CustomPattern",
+            "YouTubePath", "InstagramPath", "TikTokPath",
             "HistoryPath", "MaxHistoryAge", "EnableHistory",
             "PromptOnDuplicate", "DefaultQuality", "ExtractAudio", "EmbedSubtitles",
             "MaxConcurrent", "RetryCount", "RetryDelay",
@@ -213,6 +219,7 @@ function Set-DLConfig {
         [Parameter(ParameterSetName = "Single", Position = 0)]
         [ValidateSet(
             "DefaultPath", "SortPattern", "CustomPattern",
+            "YouTubePath", "InstagramPath", "TikTokPath",
             "HistoryPath", "MaxHistoryAge", "EnableHistory",
             "PromptOnDuplicate", "DefaultQuality", "ExtractAudio", "EmbedSubtitles",
             "MaxConcurrent", "RetryCount", "RetryDelay",

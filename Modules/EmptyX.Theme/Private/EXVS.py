@@ -19,6 +19,7 @@ from rich.layout import Layout
 from rich.bar import Bar
 from rich.progress_bar import ProgressBar
 from rich.rule import Rule
+from rich.markup import escape
 from rich import box
 import re
 
@@ -336,7 +337,10 @@ class EXVS:
         try:
             handler(data)
         except Exception as e:
-            self.console.print(f"[error]󰅚 Render Error ({renderer_name}):[/error] {e}")
+            # Escape exception message to prevent cascading markup errors
+            from rich.markup import escape
+            safe_error = escape(str(e))
+            self.console.print(f"[error]󰅚 Render Error ({renderer_name}):[/error] {safe_error}")
     
     # --- PHASE 1: QUICK WINS ---
     
@@ -847,9 +851,23 @@ class EXVS:
             content = data.get("content", "")
 
         if isinstance(content, list):
-            content = "\n".join(content)
-            
-        renderable = Markdown(content) if data.get("markdown", False) else Text.from_markup(content)
+            content = "\n".join(str(c) for c in content)
+        else:
+            content = str(content) if content else ""
+        
+        # Determine rendering mode
+        use_markdown = data.get("markdown", False)
+        use_markup = data.get("markup", False)  # Opt-in markup parsing for intentional Rich tags
+        
+        if use_markdown:
+            renderable = Markdown(content)
+        elif use_markup:
+            # Explicit markup mode - user intends to use Rich style tags
+            renderable = Text.from_markup(content)
+        else:
+            # DEFAULT: Safe mode - escape brackets to prevent MarkupError injection
+            # This fixes the bug where titles like "[PC]" crash Rich's parser
+            renderable = Text(escape(content))
         
         base_style = data.get("style", "text")
         style_map = {"cyan": "accent", "green": "success", "yellow": "warning", "red": "error", "white": "text"}
@@ -860,12 +878,16 @@ class EXVS:
         box_style = getattr(box, box_name, box.ROUNDED)
         
         # Get title directly (PSM1 already adds icon)
-        title = data.get("title")
+        # Escape title/subtitle to prevent MarkupError from user content with brackets
+        raw_title = data.get("title")
+        raw_subtitle = data.get("subtitle")
+        safe_title = escape(raw_title) if raw_title else None
+        safe_subtitle = escape(raw_subtitle) if raw_subtitle else None
 
         panel = Panel(
             renderable,
-            title=title or None,
-            subtitle=data.get("subtitle"),
+            title=safe_title,
+            subtitle=safe_subtitle,
             style=final_style,
             border_style="muted",
             box=box_style,

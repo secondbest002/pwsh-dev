@@ -76,7 +76,11 @@
         # Export (Phase 6)
         'Export-EXVSScreenshot',
         'Test-EXVSHealth',
-        'Show-SereneDemo'
+        'Show-SereneDemo',
+
+        # Utility Helpers (Phase 7)
+        'Write-SereneSpace',
+        'ConvertTo-RichSafeText'
     )
     
     AliasesToExport   = @(

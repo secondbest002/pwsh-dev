@@ -38,7 +38,10 @@ Run this workflow **after** a significant Success (feature completion) or Failur
 
 ### 4. Integration (The Synapse)
 - **Rules Update**: If the lesson is Critical (Safety/Security), allow the Agent to propose an update to `.agent/rules`.
-- **Verify**: Read the new lesson file to ensure it is readable and indexed.
+- **Blueprint Evolution**: 
+    - Review any "Dynamic Probes" (custom questions) used during the session's `/universal-blueprint` phase.
+    - If a question proved pivotal in clarifying requirements, propose adding it to `blueprint_questions.json`.
+- **Verify**: Read the new lesson file and updated resources to ensure integrity.
 
 ---
 > "The only true error is the one from which we learn nothing."

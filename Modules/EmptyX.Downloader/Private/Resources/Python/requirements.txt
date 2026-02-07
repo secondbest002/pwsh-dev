@@ -1,0 +1,5 @@
+yt-dlp
+gallery-dl
+instaloader
+pydantic
+sqlite3

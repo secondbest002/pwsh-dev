@@ -69,8 +69,8 @@ function Add-DLQueueItem {
 
     $Script:DLQueue.Enqueue($QueueItem)
 
-    Write-DLProgress -Message "Added to queue: $Url" -Type Info
-    Write-Host "   Queue size: $($Script:DLQueue.Count)" -ForegroundColor DarkGray
+    Write-Host "Added to queue: $Url"
+    Write-Host "   Queue size: $($Script:DLQueue.Count)"
 
     return $QueueItem.Id
 }
@@ -173,7 +173,7 @@ function Clear-DLQueue {
         $null = $null
         while ($Script:DLQueue.TryDequeue([ref]$null)) { }
 
-        Write-Host "✓ Cleared $Count item(s) from queue." -ForegroundColor Green
+        Write-Host "Cleared $Count item(s) from queue."
     }
 }
 
@@ -211,9 +211,8 @@ function Start-DLQueue {
         return
     }
 
-    $IconRocket = [char]0xF0D5  # nf-fa-rocket
-    Write-DLHeader -Title "Queue Processing" -Icon $IconRocket
-    Write-Host "   Max concurrent: $MaxConcurrent | Queue size: $($Script:DLQueue.Count)" -ForegroundColor DarkGray
+    Write-Host "`n--- Queue Processing ---`n"
+    Write-Host "   Max concurrent: $MaxConcurrent | Queue size: $($Script:DLQueue.Count)"
     Write-Host ""
 
     $Script:DLQueueRunning = $true
@@ -228,7 +227,7 @@ function Start-DLQueue {
                 $Item.Status = "Downloading"
                 $Item.StartedAt = Get-Date
 
-                Write-DLProgress -Message "Starting: $($Item.Url)" -Type Downloading
+                Write-Host "Starting: $($Item.Url)"
 
                 # Create a job for this download
                 $JobScript = {
@@ -277,13 +276,13 @@ function Start-DLQueue {
                 if ($Job.State -eq "Completed") {
                     $Item.Status = "Completed"
                     $Item.Result = Receive-Job -Job $Job
-                    Write-DLProgress -Message "Completed: $($Item.Url)" -Type Info
+                    Write-Host "Completed: $($Item.Url)"
                     $Processed++
                 }
                 else {
                     $Item.Status = "Failed"
                     $Item.Error = $Job.ChildJobs[0].JobStateInfo.Reason.Message
-                    Write-DLError -Message "Failed: $($Item.Url)" -Hint $Item.Error
+                    Write-Error "Failed: $($Item.Url) - $($Item.Error)"
                     $Failed++
                 }
 
@@ -311,10 +310,8 @@ function Start-DLQueue {
         }
     }
 
-    $Script:DLQueueRunning = $false
-
     Write-Host ""
-    Write-DLComplete -FilePath "Queue processed: $Processed succeeded, $Failed failed"
+    Write-Host "Queue processed: $Processed succeeded, $Failed failed"
 }
 
 function Stop-DLQueue {

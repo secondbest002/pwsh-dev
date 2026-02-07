@@ -3,35 +3,61 @@ description: Zero-Trust Security Audit and Vulnerability Scanning
 ---
 # Workflow: Universal Audit (The Inspector) 🕵️
 
-**Goal:** Generate health scorecards and ensure module compliance.
-**Iconography:**  (Audit),  (Score), 󰒙 (Compliance)
+**Goal:** Generate health scorecards, ensure module compliance, and harden code against vulnerabilities.
+**Philosophy:** Efficiency First. No TUI overhead. Plain text/markdown reporting.
 
 ## Steps
 
-### 1. Static Security & Linting
+### 1. Static Security & Linting (SAST)
 // turbo
-- **PSSA**: Run `Invoke-ScriptAnalyzer -Path . -Recurse -CustomRulePath .agent/protocols/engineering/Sentinel.psm1`.
-- **Security Check**: Scan for hardcoded secrets or unsafe `Invoke-Expression`.
-- **Deep Scan**: Use `sequential-thinking` to review any `Invoke-Expression` or `[ScriptBlock]::Create` calls for injection risks.
+- **PSSA Execution**:
+  ```powershell
+  $Rules = @(
+      "PSAvoidUsingInvokeExpression",
+      "PSAvoidUsingPlainTextForPassword",
+      "PSAvoidGlobalVars",
+      "PSAvoidUsingWriteHost"
+  )
+  # Include Sentinel rules if available
+  if (Test-Path .agent/protocols/engineering/Sentinel.psm1) {
+      Invoke-ScriptAnalyzer -Path . -Recurse -CustomRulePath .agent/protocols/engineering/Sentinel.psm1
+  } else {
+      Invoke-ScriptAnalyzer -Path . -IncludeRule $Rules -Severity Warning, Error
+  }
+  ```
+- **Secret Scanning**: `grep` (or `Select-String`) for: `apikey`, `token`, `password`, `secret`, `access_key`.
 
-### 2. Modern Vulnerability Check
-- **External Audit**: Use `perplexity-ask` to check if key dependencies or patterns (e.g., specific .NET classes) have known recent vulnerabilities.
-    - *Prompt*: "Are there any known security risks with [ClassName] in PowerShell?"
+### 2. Deep Security Scan
+- **Injection Audit**:
+  - Review `Invoke-Expression` or `Start-Process` calls with user input.
+  - Verify `[ScriptBlock]::Create` usage.
+- **Scope Audit**:
+  - Check for `$Global:` variable usage.
+  - Verify `[CmdletBinding(PositionalBinding=$false)]` to prevent argument hijacking.
+- **External Vulnerability Check**:
+  - Use `perplexity-ask` to check key dependencies for known CVEs.
 
 ### 3. Manifest & Structure
 - **Validations**: Check `.psd1` for explicit exports and proper versioning.
 - **Role Alignment**: Ensure Public/Private separation is honored.
 
 ### 4. Dynamic Health (Testing)
-- Run the Pester suite.
-- Calculate **Health Score (0-100)** based on linting errors, test coverage, and design alignment.
+- Run `Invoke-Pester -Output Detailed`.
+- Calculate Health Score based on:
+  - PSSA Errors (0 allowed)
+  - Pester Failures (0 allowed)
+  - Code Coverage (> 80% preferred)
 
 ### 5. Persisting Results & Reporting
 // turbo-all
-1. **Detailed Log**: Generate `Docs/History/AUDIT_YYYYMMDD_HHMM.md.resolved` containing full PSSA and Pester results.
-2. **Summary Artifact**: Create a `walkthrough.md` or a dedicated `audit_report.md` artifact (simple and non-technical summary).
-3. **Visual Feedback**: Use `Invoke-EXVS -Mode breakdown` in the terminal for a quick scorecard view.
+1. **Detailed Log**: Generate `Docs/History/AUDIT_YYYYMMDD_HHMM.md` containing full results.
+2. **Summary Artifact**: Create a `walkthrough.md` or `audit_report.md` with a simple summary table:
 
----
-> [!TIP]
-> **Analogi Laporan**: Seperti ringkasan kondisi mobil dari bengkel (Artifact) yang memberitahu Anda "Mobil Aman", sementara detail teknis tentang baut mana yang kendur tersimpan di catatan teknisi (Docs/History).
+```markdown
+# Audit Summary
+- Date: [Date]
+- PSSA Issues: [Count]
+- Test Failures: [Count]
+- Security Risks: [Count]
+- Status: [PASS/FAIL]
+```

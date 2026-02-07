@@ -228,18 +228,21 @@ function Test-EXNerdFontSupport {
     [CmdletBinding()]
     param()
 
-    # 1. Check for known Nerd Font supporting terminal programs
+    # 1. Windows Terminal (sets WT_SESSION)
+    if ($env:WT_SESSION) { return $true }
+
+    # 2. Check for known Nerd Font supporting terminal programs
     if ($env:TERM_PROGRAM -match 'Windows Terminal|iTerm|Alacritty|WezTerm|Hyper') {
         return $true
     }
 
-    # 2. Check for VS Code (usually supports it if configured)
+    # 3. Check for VS Code (usually supports it if configured)
     if ($env:TERM_PROGRAM -eq "vscode") { return $true }
 
-    # 3. Check for JetBrains terminals
+    # 4. Check for JetBrains terminals
     if ($env:TERMINAL_EMULATOR -match 'JetBrains') { return $true }
     
-    # 4. Check for OM-Posh (if it's using a Nerd Font theme, safe to assume NF support)
+    # 5. Check for OM-Posh (if it's using a Nerd Font theme, safe to assume NF support)
     if ($env:POSH_THEME) { return $true }
 
     return $false

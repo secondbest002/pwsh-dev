@@ -16,6 +16,14 @@ if ($env:PSModulePath -notlike "*$MyModules*") {
     $env:PSModulePath = "$MyModules;$env:PSModulePath"
 }
 
+# Add local 'bin' folder to PATH for executables
+$MyBin = "$HOME\Documents\PowerShell\bin"
+if (Test-Path $MyBin) {
+    if ($env:PATH -notlike "*$MyBin*") {
+        $env:PATH = "$MyBin;$env:PATH"
+    }
+}
+
 # [3] VITAL IMPORTS (Startup)
 # ------------------------------------------------------------------------------
 # Suppress unapproved verb warnings and load essential modules

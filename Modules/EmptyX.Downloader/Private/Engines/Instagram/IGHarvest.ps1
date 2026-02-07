@@ -69,7 +69,7 @@ function Get-IGFollowings {
         return @()
     }
 
-    Write-SereneLog "Fetching followings for @$Username..." -Style Info
+    Write-Host "Fetching followings for @$Username..." -ForegroundColor Cyan
 
     $ArgList = @($HelperPath, $Username, "--json")
 
@@ -122,22 +122,18 @@ function Get-IGFollowings {
                 Username  = $Username
             } | ConvertTo-Json | Set-Content $CacheMetaFile -Encoding UTF8
 
-            Write-SereneLog "Found $($Followings.Count) accounts" -Style Success
+            Write-Host "Found $($Followings.Count) accounts" -ForegroundColor Green
             return $Followings
         }
         else {
             if ($Output -match "Rate Limit/Soft Ban") {
-                Write-SereneLog "Instagram Refused Connection (Soft Ban)" -Style Warning
-                Write-SereneLog "This usually means you've scraped too much recently or the login is flagged." -Style Muted -Indent 1
-                Write-SereneLog "Try again in a few hours/days." -Style Muted -Indent 1
+                Write-Warning "Instagram Refused Connection (Soft Ban)"
             }
             elseif ($Output -match "Login required") {
-                Write-SereneLog "Login required. Run: Initialize-IGSession -Username <your_user>" -Style Warning -Icon (Get-EXGlyph "Config")
+                Write-Warning "Login required. Run: Initialize-IGSession -Username <your_user>"
             }
             else {
-                Write-SereneLog "No data returned from discovery helper." -Style Warning
-                # Debug output remains muted
-                $Output | Where-Object { $_ -notmatch "^\[DEBUG\]" } | ForEach-Object { Write-SereneLog $_ -Style Muted -Indent 1 }
+                Write-Warning "No data returned from discovery helper."
             }
             return @()
         }
@@ -199,16 +195,7 @@ function Get-IGHarvest {
     if (Get-Command Get-SafetyStatus -ErrorAction SilentlyContinue) {
         $Safety = Get-SafetyStatus -Platform "Instagram"
         if ($Safety.IsBlocked) {
-            if (Get-Command Write-DLStatus -ErrorAction SilentlyContinue) {
-                Write-DLStatus -Title "Recovery Mode Active" `
-                    -Message "Operations halted to protect account." `
-                    -Reason $Safety.Reason `
-                    -Cooldown $Safety.EstimatedRecovery `
-                    -Type "Recovery"
-            }
-            else {
-                Write-Warning "󰈸󰈸 SAFETY BLOCK ACTIVE: $($Safety.Reason). Cooldown: $($Safety.EstimatedRecovery)"
-            }
+            Write-Warning "󰈸󰈸 SAFETY BLOCK ACTIVE: $($Safety.Reason). Cooldown: $($Safety.EstimatedRecovery)"
             return
         }
     }
@@ -219,16 +206,16 @@ function Get-IGHarvest {
         return
     }
 
-    Write-DLHeader -Title "Instagram Harvest" -Subtitle "Bulk Profile Downloader" -Icon ([char]0xF030)
+    Write-Host "`n--- Instagram Harvest ---`n" -ForegroundColor Cyan
 
     $Followings = @()
 
     if ($UserList) {
         $Followings = @($UserList)
-        Write-SereneLog "Using provided UserList ($($Followings.Count) accounts)" -Style Info
+        Write-Host "Using provided UserList ($($Followings.Count) accounts)" -ForegroundColor Gray
     }
     elseif ($Manual) {
-        Write-SereneLog "Manual Mode: Discovery phase active..." -Style Info
+        Write-Host "Manual Mode: Discovery phase active..." -ForegroundColor Gray
         $RawText = Get-Clipboard -Raw
         if ($RawText) {
             # Robust Multi-Stage Sanitization
@@ -255,30 +242,15 @@ function Get-IGHarvest {
             $Followings = $Usernames | Sort-Object
 
             if ($Followings.Count -gt 0) {
-                # Visual Audit: Show discovery table before selection
-                if (Test-EXVSAvailable) {
-                    $DiscoveryData = @{}
-                    for ($i = 0; $i -lt $Followings.Count; $i++) {
-                        $DiscoveryData["$($i+1)"] = "@$($Followings[$i])"
-                        if ($i -ge 19) {
-                            # Cap preview to 20 items to keep it serene
-                            $DiscoveryData["+"] = "$($Followings.Count - 20) more..."
-                            break
-                        }
-                    }
-                    Write-SereneTable -Title "Discovered Usernames" -Data $DiscoveryData
-                }
-                else {
-                    Write-SereneLog "Extracted $($Followings.Count) usernames from clipboard." -Style Success
-                }
+                Write-Host "Extracted $($Followings.Count) usernames from clipboard." -ForegroundColor Green
             }
             else {
-                Write-SereneLog "Clipboard contained data, but no valid usernames found." -Style Error -Indent 1
+                Write-Host "Clipboard contained data, but no valid usernames found." -ForegroundColor Yellow
                 return
             }
         }
         else {
-            Write-SereneLog "Clipboard is empty! Use the JS snippet in Chrome first." -Style Error
+            Write-Host "Clipboard is empty! Use the JS snippet in Chrome first." -ForegroundColor Yellow
             return
         }
     }
@@ -286,7 +258,7 @@ function Get-IGHarvest {
         $Followings = Get-IGFollowings -Username $SourceAccount -Refresh:$Refresh -Limit $Limit
     }
     else {
-        Write-DLError -Message "No input source" -Hint "Specify -SourceAccount, -Manual (Clipboard), or -UserList."
+        Write-Error "No input source. Specify -SourceAccount, -Manual (Clipboard), or -UserList."
         return
     }
 
@@ -304,54 +276,34 @@ function Get-IGHarvest {
         $Skipped = $OriginalCount - $Followings.Count
 
         if ($Skipped -gt 0) {
-            Write-SereneLog "Filtered out $Skipped already-downloaded accounts" -Style Warning
+            Write-Host "Filtered out $Skipped already-downloaded accounts" -ForegroundColor Yellow
         }
     }
 
     if ($Followings.Count -eq 0) {
-        Write-SereneLog "All accounts already downloaded!" -Style Success
+        Write-Host "All accounts already downloaded!" -ForegroundColor Green
         return
     }
 
-    # 3. FZF multi-select (Serenified)
-    Write-SereneLog "Opening FZF selection..." -Style Info
+    # 3. FZF multi-select
+    Write-Host "Opening FZF selection..." -ForegroundColor Gray
 
-    # Serene Palette for FZF
-    $FzfColors = "fg:#d8dee9,bg:-1,hl:#88c0d0,fg+:#d8dee9,bg+:#4c566a,hl+:#88c0d0,info:#b8a9c9,prompt:#7c9cb4,pointer:#a3be8c,marker:#a3be8c,spinner:#b8a9c9,header:#7c9cb4"
-    $FzfIcon = Get-EXGlyph "Select"
-    $FzfHeader = "$FzfIcon SELECT ACCOUNTS (TAB=Mark, ENTER=Harvest)"
-
-    # Improved fzf command with Serene Design
-    $Selected = $Followings | fzf --ansi -m `
-        --color "$FzfColors" `
-        --header "$FzfHeader" `
-        --pointer "➜" `
-        --marker " " `
-        --prompt "󰓫 " `
-        --preview "echo 'Instagram Profile: instagram.com/{}'" `
-        --preview-window "top:1:sharp"
+    $Selected = $Followings | fzf -m --prompt "Select accounts: "
 
     if (-not $Selected) {
-        Write-SereneLog "No accounts selected. Operation cancelled." -Style Muted
+        Write-Host "No accounts selected. Operation cancelled." -ForegroundColor Gray
         return
     }
 
     # Ensure $Selected is an array
     $Selected = @($Selected)
 
-    # EXVS Summary of Selection
-    if (Test-EXVSAvailable) {
-        $SelectionList = $Selected | ForEach-Object { "@$_" }
-        Write-SereneBox -Title "Harvest Queue" -Content $SelectionList -Icon (Get-EXGlyph "Download") -Style "cyan"
-    }
-    else {
-        Write-SereneLog "Selected $($Selected.Count) account(s) for sequential harvest:" -Style Success
-        $Selected | ForEach-Object { Write-SereneLog "@$_" -Style Muted -Indent 1 }
-    }
+    Write-Host "Selected $($Selected.Count) account(s) for sequential harvest:" -ForegroundColor Green
+    $Selected | ForEach-Object { Write-Host "  @$_" -ForegroundColor Gray }
 
-    $Confirm = Read-Host "   󰋼 Proceed with sequential harvest? [Y/n]"
+    $Confirm = Read-Host "   Proceed with sequential harvest? [Y/n]"
     if ($Confirm -match '^[Nn]') {
-        Write-SereneLog "Harvest cancelled by user." -Style Muted
+        Write-Host "Harvest cancelled by user." -ForegroundColor Gray
         return
     }
 
@@ -364,7 +316,7 @@ function Get-IGHarvest {
     $Total = $Selected.Count
     $FailedAccounts = @()
 
-    Write-SereneLog "Starting Sequential Harvest..." -Style Custom
+    Write-Host "Starting Sequential Harvest..." -ForegroundColor Cyan
 
     foreach ($Account in $Selected) {
         $Idx = $SuccessCount + $FailedCount + 1
@@ -372,11 +324,11 @@ function Get-IGHarvest {
         # Smart Awareness: Trigger Emergency Mode if connection feels "hot"
         if ($DangerLevel -ge 2 -and -not $InEmergencyMode) {
             $InEmergencyMode = $true
-            Write-SereneLog "🛡️  SMART AWARENESS: Danger detected. Activating Emergency Pacing." -Style Warning
+            Write-Warning "SMART AWARENESS: Danger detected. Activating Emergency Pacing."
         }
 
-        $StatusIcon = if ($InEmergencyMode) { "🛡️ " } else { "" }
-        Write-SereneLog "[$Idx/$Total] $StatusIcon Processing @$Account..." -Style Info
+        $StatusIcon = if ($InEmergencyMode) { "[SHIELD] " } else { "" }
+        Write-Host "[$Idx/$Total] $StatusIcon Processing @$Account..." -ForegroundColor Gray
 
         try {
             # Execute download via Public Facade
@@ -387,7 +339,7 @@ function Get-IGHarvest {
                 $ConsecutiveErrors = 0
                 # Slowly decrease danger level on success
                 if ($DangerLevel -gt 0) { $DangerLevel-- }
-                Write-SereneLog "Successfully processed @$Account" -Style Success -Indent 1
+                Write-Host "Successfully processed @$Account" -ForegroundColor Green
             }
             else {
                 $FailedCount++
@@ -396,17 +348,17 @@ function Get-IGHarvest {
                 $DangerLevel++ # Increase danger level on warning/failure
 
                 $ErrorMsg = if ($Result.Posts.Error) { $Result.Posts.Error } else { "Unknown Failure" }
-                Write-Warning "   󰅚 Failed @$Account`: $ErrorMsg"
+                Write-Warning "   Failed @$Account`: $ErrorMsg"
 
                 # Immediate Trip for Rate Limits
                 if ($Result.Posts.ErrorType -eq "RateLimit" -or $ErrorMsg -match "429|rate.limit") {
-                    Write-Error "󰈸󰈸 RATE LIMIT DETECTED. Stopping harvest to protect account."
+                    Write-Error "RATE LIMIT DETECTED. Stopping harvest to protect account."
                     break
                 }
 
                 # Check consecutive errors
                 if ($ConsecutiveErrors -ge 3) {
-                    Write-Error "󰈸󰈸 CIRCUIT BREAKER TRIPPED! 3 consecutive failures. Stopping."
+                    Write-Error "CIRCUIT BREAKER TRIPPED! 3 consecutive failures. Stopping."
                     break
                 }
             }
@@ -416,47 +368,31 @@ function Get-IGHarvest {
             $FailedAccounts += $Account
             $ConsecutiveErrors++
             $DangerLevel++
-            Write-Warning "   󱐋 Critical Error for @$Account`: $($_.Exception.Message)"
+            Write-Warning "   Critical Error for @$Account`: $($_.Exception.Message)"
 
             if ($ConsecutiveErrors -ge 3) {
-                Write-Error "󰈸󰈸 CIRCUIT BREAKER TRIPPED by critical errors."
+                Write-Error "CIRCUIT BREAKER TRIPPED by critical errors."
                 break
             }
         }
 
-        # Serene Cooldown (Randomized to look human)
-        # In Emergency Mode, baseline cooldown between ACCOUNTS is also increased
+        # Cooldown
         $MinS = if ($InEmergencyMode) { 60 } else { 10 }
         $MaxS = if ($InEmergencyMode) { 180 } else { 30 }
         $CooldownTime = Get-Random -Minimum $MinS -Maximum $MaxS
 
         if ($Idx -lt $Total) {
-            Write-SereneLog "Cooling down for $($CooldownTime)s..." -Style Muted -Indent 1
+            Write-Host "Cooling down for $($CooldownTime)s..." -ForegroundColor Gray
             Start-Sleep -Seconds $CooldownTime
         }
     }
 
-    # 6. Summary (EXVS Mode)
-    if (Test-EXVSAvailable) {
-        $ResultsSummary = @(
-            @{ label = "Success"; value = $SuccessCount; total = $Total; color = "success" }
-            @{ label = "Failed"; value = $FailedCount; total = $Total; color = "high" }
-        )
-        Write-SereneBreakdown -Title "Harvest Results" -Items $ResultsSummary
-
-        if ($FailedCount -gt 0) {
-            $FailList = $FailedAccounts | ForEach-Object { "@$_" }
-            Write-SereneBox -Title "Failed Accounts" -Content $FailList -Icon (Get-EXGlyph "Error") -Style "red"
-        }
-    }
-    else {
-        Write-SereneLog "Harvest Complete" -Style Success
-        Write-SereneLog "Downloaded: $SuccessCount" -Style Info -Indent 1
-        if ($FailedCount -gt 0) {
-            Write-SereneLog "Failed: $FailedCount" -Style Error -Indent 1
-            foreach ($Fail in $FailedAccounts) {
-                Write-SereneLog "@$Fail" -Style Muted -Indent 2
-            }
+    Write-Host "`n--- Harvest Complete ---" -ForegroundColor Green
+    Write-Host "  Downloaded: $SuccessCount" -ForegroundColor Cyan
+    if ($FailedCount -gt 0) {
+        Write-Host "  Failed:     $FailedCount" -ForegroundColor Yellow
+        foreach ($Fail in $FailedAccounts) {
+            Write-Host "    @$Fail" -ForegroundColor Gray
         }
     }
 }

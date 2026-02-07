@@ -1,0 +1,242 @@
+{
+  "updatedAt": "2026-01-07T23:00:32",
+  "lessons": [
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/001-powershell-scoping.md",
+      "id": "001-powershell-scoping"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/002-write-host-trap.md",
+      "id": "002-write-host-trap"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/003-monolith-architecture.md",
+      "id": "003-monolith-architecture"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/004-nerdfont-standard.md",
+      "id": "004-nerdfont-standard"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/004-pester-3-compatibility.md",
+      "id": "004-pester-3-compatibility"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/004-resilient-automation.md",
+      "id": "004-resilient-automation"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/005-automation-safety.md",
+      "id": "005-automation-safety"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/006-browser-first-harvest.md",
+      "id": "006-browser-first-harvest"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/007-static-array-trap.md",
+      "id": "007-static-array-trap"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/008-export-module-member-trap.md",
+      "id": "008-export-module-member-trap"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/009-pssa-async-trap.md",
+      "id": "009-pssa-async-trap"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/010-pester-5-output-ambiguity.md",
+      "id": "010-pester-5-output-ambiguity"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/011-pssa-suppression-blindness.md",
+      "id": "011-pssa-suppression-blindness"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/012-headless-ui-safety.md",
+      "id": "012-headless-ui-safety"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/013-internal-testing-strategy.md",
+      "id": "013-internal-testing-strategy"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/014-headless-rawui-crash.md",
+      "id": "014-headless-rawui-crash"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/015-ghost-protocol-safety.md",
+      "id": "015-ghost-protocol-safety"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/016-smart-probe-pattern.md",
+      "id": "016-smart-probe-pattern"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/017-start-process-argument-quoting.md",
+      "id": "017-start-process-argument-quoting"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/018-cli-wrapper-fragility.md",
+      "id": "018-cli-wrapper-fragility"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/019-provisioning-recipe.md",
+      "id": "019-provisioning-recipe"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/020-workspace-garage-trap.md",
+      "id": "020-workspace-garage-trap"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/021-secret-air-gap.md",
+      "id": "021-secret-air-gap"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/022-scoop-admin-trap.md",
+      "id": "022-scoop-admin-trap"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/023-model-task-alignment.md",
+      "id": "023-model-task-alignment"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/024-ethical-api-integration.md",
+      "id": "024-ethical-api-integration"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/025-ghost-buffer-mining.md",
+      "id": "025-ghost-buffer-mining"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/026-suppress-message-attribute-placement.md",
+      "id": "026-suppress-message-attribute-placement"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/027-ai-quality-enforcement.md",
+      "id": "027-ai-quality-enforcement"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/028-principle-over-prescription.md",
+      "id": "028-principle-over-prescription"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/029-memory-anchor.md",
+      "id": "029-memory-anchor"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/030-transparency-gate.md",
+      "id": "030-transparency-gate"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/05-gallery-dl-pathing.md",
+      "id": "05-gallery-dl-pathing"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/lessons/README.md",
+      "id": "README"
+    }
+  ],
+  "protocols": [
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/protocols/governance/00-core-principles.md",
+      "id": "00-core-principles"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/protocols/governance/10-thought-protocols.md",
+      "id": "10-thought-protocols"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/protocols/governance/20-interaction-protocols.md",
+      "id": "20-interaction-protocols"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/protocols/governance/30-quality-gates.md",
+      "id": "30-quality-gates"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/protocols/engineering/10-powershell-standards.md",
+      "id": "10-powershell-standards"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/protocols/engineering/20-design-philosophy.md",
+      "id": "20-design-philosophy"
+    },
+    {
+      "path": "C:/Users/firda/Documents/PowerShell/.agent/protocols/engineering/30-lab-first-development.md",
+      "id": "30-lab-first-development"
+    }
+  ],
+  "version": "1.0.0",
+  "skills": [
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\autonomous-refine\\SKILL.md",
+      "id": "autonomous-refine\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\aws-penetration-testing\\SKILL.md",
+      "id": "AWS Penetration Testing\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\deep-code-review\\SKILL.md",
+      "id": "deep-code-review\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\doc-coauthoring\\SKILL.md",
+      "id": "doc-coauthoring\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\ethical-hacking-methodology\\SKILL.md",
+      "id": "Ethical Hacking Methodology\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\git-pushing\\SKILL.md",
+      "id": "git-pushing\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\internal-comms-community\\SKILL.md",
+      "id": "internal-comms\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\kaizen\\SKILL.md",
+      "id": "kaizen\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\pentest-checklist\\SKILL.md",
+      "id": "Pentest Checklist\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\powershell-dev\\SKILL.md",
+      "id": "powershell-dev\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\prompt-engineering\\SKILL.md",
+      "id": "prompt-engineering\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\senior-architect\\SKILL.md",
+      "id": "senior-architect\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\serene-ui-design\\SKILL.md",
+      "id": "serene-ui-design\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\software-architecture\\SKILL.md",
+      "id": "software-architecture\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\systematic-debugging\\SKILL.md",
+      "id": "systematic-debugging\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\test-driven-development\\SKILL.md",
+      "id": "test-driven-development\r"
+    },
+    {
+      "path": "C:\\Users\\TU 2\\Documents\\PowerShell\\.agent\\skills\\threat-modeling\\SKILL.md",
+      "id": "threat-modeling\r"
+    }
+  ]
+}

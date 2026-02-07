@@ -36,7 +36,7 @@
     PowerShellVersion = '7.0'
 
     # Functions to export from this module
-    FunctionsToExport = @('Set-EmptyXConfig', 'Get-EmptyXConfig')
+    FunctionsToExport = @('Set-EmptyXConfig', 'Get-EmptyXConfig', 'Show-EmptyXConfig')
 
     # Cmdlets to export from this module
     CmdletsToExport   = @()

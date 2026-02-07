@@ -5,7 +5,7 @@
 
 # [1] PATH RESOLUTION
 # ------------------------------------------------------------------------------
-$PublicPath  = Join-Path $PSScriptRoot "Public"
+$PublicPath = Join-Path $PSScriptRoot "Public"
 $PrivatePath = Join-Path $PSScriptRoot "Private"
 
 # Global Reference for EXVS Python Bridge
@@ -82,5 +82,7 @@ export-modulemember -function @(
     "Get-SerenePaletteTheme",
     "Get-SerenePaletteList",
     "Test-EXVSHealth",
-    "Show-SereneDemo"
+    "Show-SereneDemo",
+    "Write-SereneSpace",
+    "ConvertTo-RichSafeText"
 ) -alias @("Invoke-RichRender")
