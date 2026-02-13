@@ -1,0 +1,44 @@
+{
+  "workflows": {
+    "universal-reasoning": {
+      "steps": [
+        {
+          "id": 1,
+          "name": "Protocol Engagement",
+          "instruction": "Acknowledge strict cognitive mode. State: 'Strict Cognitive Mode Engaged'.",
+          "required_tools": []
+        },
+        {
+          "id": 2,
+          "name": "Context Definition",
+          "instruction": "Analyze input, define scope, and probe context.",
+          "required_tools": ["default_api:find_by_name", "default_api:grep_search"]
+        },
+        {
+          "id": 3,
+          "name": "Reasoning Loop",
+          "instruction": "Execute sequential-thinking (min 6 steps). Deconstruct problem.",
+          "required_tools": ["mcp:sequential-thinking"]
+        },
+        {
+          "id": 4,
+          "name": "Research (Optional)",
+          "instruction": "If confident < 90%, use perplexity-ask.",
+          "required_tools": []
+        },
+        {
+          "id": 5,
+          "name": "Implementation Planning",
+          "instruction": "Create implementation_plan.md based on thoughts.",
+          "required_tools": ["default_api:write_to_file"]
+        },
+        {
+          "id": 6,
+          "name": "Execution",
+          "instruction": "Execute valid code changes.",
+          "required_tools": []
+        }
+      ]
+    }
+  }
+}

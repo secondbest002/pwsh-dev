@@ -162,6 +162,10 @@ class SessionState:
     mcp_usage: List[Dict[str, Any]] = field(default_factory=list)
     confidence_scores: List[Dict[str, Any]] = field(default_factory=list)
     task_count: int = 0
+    turn_count: int = 0
+    max_turns: int = 25
+    active_workflow: Optional[str] = None
+    current_workflow_step: int = 0
     notes: str = ""
     ended_at: Optional[str] = None
     
@@ -599,11 +603,84 @@ class AgentSDK:
         delta = end - start
         return round(delta.total_seconds() / 60, 1)
     
+    # =========================================================================
+    # CORTEX ACTIVATION (Workflow Enforcer)
+    # =========================================================================
+
+    def run_turn(self, increment: int = 1) -> Dict[str, Any]:
+        """
+        Record a turn (interaction) and check for fatigue.
+        """
+        session_id = self._get_current_session_id()
+        if not session_id:
+            return {"success": False, "error": "No active session"}
+        
+        session = self._load_session(session_id)
+        if not session:
+            return {"success": False, "error": f"Session not found"}
+            
+        session.turn_count += increment
+        self._save_session(session)
+        
+        fatigue_status = "OK"
+        warning = None
+        
+        if session.turn_count >= session.max_turns:
+             fatigue_status = "CRITICAL"
+             warning = f"FATIGUE LIMIT REACHED ({session.turn_count}/{session.max_turns}). Recommend /wrap-up immediately."
+        elif session.turn_count >= (session.max_turns * 0.8):
+             fatigue_status = "WARNING"
+             warning = f"Approaching fatigue limit ({session.turn_count}/{session.max_turns})."
+             
+        return {
+            "success": True,
+            "turn_count": session.turn_count,
+            "max_turns": session.max_turns,
+            "status": fatigue_status,
+            "warning": warning
+        }
+
+    def workflow_activate(self, workflow_name: str) -> Dict[str, Any]:
+        """Activate a specific workflow context."""
+        session_id = self._get_current_session_id()
+        if not session_id: return {"success": False}
+        
+        session = self._load_session(session_id)
+        session.active_workflow = workflow_name
+        session.current_workflow_step = 1 # Start at step 1
+        
+        self._save_session(session)
+        return {"success": True, "workflow": workflow_name, "step": 1}
+
+    def workflow_advance(self) -> Dict[str, Any]:
+        """Advance current workflow step."""
+        session_id = self._get_current_session_id()
+        if not session_id: return {"success": False}
+        
+        session = self._load_session(session_id)
+        if not session.active_workflow:
+            return {"success": False, "error": "No active workflow"}
+            
+        session.current_workflow_step += 1
+        self._save_session(session)
+        return {"success": True, "workflow": session.active_workflow, "step": session.current_workflow_step}
+
+    def workflow_clear(self) -> Dict[str, Any]:
+        """Clear active workflow."""
+        session_id = self._get_current_session_id()
+        if not session_id: return {"success": False}
+        
+        session = self._load_session(session_id)
+        session.active_workflow = None
+        session.current_workflow_step = 0
+        self._save_session(session)
+        return {"success": True}
+
     def get_version(self) -> Dict[str, Any]:
         """Get SDK version info."""
         return {
             "version": __version__,
-            "features": ["session", "mcp-tracking", "lesson-search", "quality-gates", "semantic-search", "context-injection", "auto-learning", "governance", "structured-memory"],
+            "features": ["session", "mcp-tracking", "lesson-search", "quality-gates", "semantic-search", "context-injection", "auto-learning", "governance", "structured-memory", "active-workflows", "turn-limits"],
             "author": __author__,
             "description": __description__
         }
