@@ -84,8 +84,7 @@ Get-EXVSVersion -Detailed
 
 **Real-World Usage:**
 ```powershell
-# From EmptyX.Librarian - Ghost Mode activation
-Write-SereneStatus -Message "Invisible Librarian (Ghost Mode)" -Status "success" -Detail "Activated"
+
 
 # Section separator
 Write-SereneRule -Label "Warning" -Style "warning" -Icon "󰀦"
@@ -205,7 +204,6 @@ Write-SereneDashboard -Title "System Dashboard" -Layout "grid" -Widgets @(
 
 **Real-World Usage:**
 ```powershell
-# From EmptyX.Downloader - Show spinner during operation
 Write-SereneSpinner -Message "󰇚  Harvesting Instagram posts..." -Style "dots" -Duration 2
 
 # Progress bar with auto color (green when complete)
@@ -455,7 +453,7 @@ Write-SereneDashboard -Title "Monthly Report" -Layout "vertical" -Widgets @(
 - **Fallback**: If Python is unavailable, functions gracefully degrade to basic output
 - **Performance**: Native functions (`Write-SereneLog`) are faster than Rich-rendered ones
 - **Headless Mode**: All functions are CI/Pester-safe with proper error handling
-- **Module Integration**: Used extensively in `EmptyX.Downloader`, `EmptyX.Librarian`, and `EmptyX.Core`
+- **Module Integration**: Used extensively in `EmptyX.Downloader` and `EmptyX.Core`
 
 ---
 

@@ -18,25 +18,37 @@ description: Adaptive interviewing to crystallize implementation plans, TUI desi
     - `scaffold_arch`: Structure/Dependencies.
     - `doc_governance`: Standards/Documentation.
 - **State Selection**: Announce the identified dimensions to the user.
+- **Model Qualification**: Check `.agent/protocols/engineering/model_tiers.md`. If the task involves "Heavy Coding" or "Complex Logic" (Tier 3), but the current model is Tier 2 (Flash/Low), **propose a switch** to Claude (Opus/Sonnet) for the execution phase.
+- **Temporal Anchor**: Explicitly state to the model: "Current Context: Late 2025 / Early 2026. Prioritize modern patterns (Python 3.12+, PowerShell 7.5+)."
 
 ### 2. Adaptive Interview (Architect Mode)
 - **Action**: Load the question bank from `.agent/resources/blueprint_questions.json`.
-- **Selection**: pick 2-4 key questions from *each* identified dimension.
-- **Dynamic Probe**: Generate **1-2 custom questions** specific to the user's prompt that are *not* in the fixed bank.
-- **Ask**: Present the questions to the user. You may batch them for efficiency or ask them sequentially if the logic is complex.
+- **Constraint (Context-Awareness)**:
+    - **Logic/Feature**: Ask about edge cases, data flow, and error handling.
+    - **UI/TUI**: Ask about layout, colors, and NerdFonts. **SKIP if UI dimension is inactive.**
+    - **Scaffold**: Ask about directory structure and deployment. **SKIP if just refining a single file.**
+    - **Security**: Ask about credential handling and injection. **ALWAYS run if `security_audit` is detected.**
+- **Selection**: Pick 2-4 key questions from *each active* dimension.
+- **Dynamic Probe**: Generate **1-2 custom questions** specific to the user's prompt.
+- **Ask**: Present the questions to the user.
 
 ### 3. Synthesis (The Blueprint)
-- **Analyze**: Review the user's answers against the repository's core principles (Serene Design, Protocol 10, etc.).
-- **Draft**: Create or update relevant artifacts:
-    - `implementation_plan.md`: For logic, architecture, and verification.
-    - `design_spec.md`: For TUI/Visual layout and vibes.
-    - `security_spec.md`: For risk mitigation and audit paths (if security was a dimension).
-    - `performance_benchmark.md`: For optimization targets.
+- **Analyze**: Review responses against repository standards.
+- **Draft**: Create ONLY the necessary artifacts based on the session:
+    - `implementation_plan.md`: (Mandatory) For logic and architecture.
+      - *Include a "Recommended Model Tier" section based on complexity.*
+    - `design_spec.md`: (Conditional) Only if `tui_design` was active.
+    - `security_spec.md`: (Conditional) Only if `security_audit` was active.
+    - `test_plan.md`: (Conditional) If major refactor/feature is detected.
+- **Architectural Validation (Deep Check)**:
+    - *Constraint*: If the design involves complex security or distributed systems, you **MUST** validate it via `polyglot-researcher`.
+    - Ask Kimi: "Critique this architecture for security flaws."
+    - **Buffer**: Paste the critique into `.agent/research_handoff.md` and adjust the plan accordingly.
 
 ### 4. Verification & Handoff
 - **Confirm**: "Does this blueprint capture your vision?"
-- **Refine**: Iterate based on feedback.
-- **Trigger**: Once approved, suggest the next workflow (e.g., `/universal-enhance`, `/universal-scaffold`, or `/universal-audit`).
+- **Clean up**: Suggest deleting any temporary research files created during this phase.
+- **Trigger**: Move to implementation or deeper audit if needed.
 
 ---
 > [!TIP]

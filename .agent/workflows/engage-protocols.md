@@ -16,6 +16,7 @@ Use this workflow at the start of every session to load core principles, lessons
    $session = Start-AgentSession -Model "[detected or 'unknown']"
    ```
 3. If not available: Continue without session tracking.
+4. **Mixed Model Strategy**: Acknowledge that the session initializes in **Tier 1 (Planning)**, but execution may require switching to Tier 2 (Flash) or Tier 3 (Claude) as per `.agent/protocols/engineering/model_tiers.md`.
 
 ### 1. Core Protocol Loading
 // turbo-all

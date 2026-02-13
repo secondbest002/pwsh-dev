@@ -275,6 +275,21 @@ If systematic investigation reveals issue is truly environmental, timing-depende
 
 **But:** 95% of "no root cause" cases are incomplete investigation.
 
+## TUI and Hybrid Core Debugging
+
+When debugging failures in the PowerShell-Python bridge or Rich TUI:
+
+1. **JSON Integrity**: 
+   - Verify Python's JSON output for syntax errors before piping to PowerShell.
+   - PowerShell `ConvertFrom-Json` errors usually mean Python sent a traceback (plain text) instead of JSON.
+
+2. **Encoding Issues**:
+   - Check if video/post titles contain special characters (brackets, emojis) that Rich might interpret as markup.
+   - Use `rich.markup.escape()` in Python and ensure `$OutputEncoding = [System.Text.Encoding]::UTF8` in PowerShell.
+
+3. **Bridge Verification**:
+   - If `Invoke-XCore` fails, run the Python command manually with the same arguments to isolate the environment.
+
 ## Supporting Techniques
 
 These techniques are part of systematic debugging and available in this directory:

@@ -1,0 +1,34 @@
+version: '3.8'
+
+services:
+  cobalt-api:
+    image: ghcr.io/imputnet/cobalt:latest
+    container_name: emptyx-cobalt
+    restart: unless-stopped
+    environment:
+      # Basic Configuration
+      - API_URL=http://localhost:9000
+      - API_NAME=TitaniumCoreArgs
+      - WEB_port=9000
+      
+      # Proxy Configuration (Critical for TikTok)
+      # Uncomment and fill these if routing ALL traffic through proxy at container level
+      # - HTTP_PROXY=${HTTP_PROXY}
+      # - HTTPS_PROXY=${HTTPS_PROXY}
+      
+      # Performance Tuning
+      - COOKIE_PATH=/cookies.txt
+      - RATELIMIT_IP=0  # Disable internal rate limits (we manage this in Harvester)
+      - USE_YOUTUBE_COOKIES=false
+      
+    ports:
+      - "9000:9000"
+    volumes:
+      - ./cookies.txt:/cookies.txt  # Optional: Mount cookies if needed
+    
+    # Resource Limits for Stability
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 2G

@@ -26,7 +26,17 @@ class YouTubeEngine:
             'format': format_spec,
             'quiet': True,
             'no_warnings': True,
-            'noprogress': True, # We'll handle progress via hooks if needed later
+            'noprogress': False, # Progress hook enabled
+            'writethumbnail': True, # Download thumbnail
+            'addmetadata': True,    # Add metadata
+            'postprocessors': [],   # Initialized empty
+            # Aria2c Integration
+            'external_downloader': 'aria2c',
+            'external_downloader_args': [
+                '--min-split-size=1M', 
+                '--max-connection-per-server=16', 
+                '--split=16'
+            ]
         }
 
         # Cookies
@@ -34,18 +44,45 @@ class YouTubeEngine:
         if cookie_path and os.path.exists(cookie_path):
             opts['cookiefile'] = cookie_path
 
-        # Output
+        # Output: Smart Template for Playlists vs Single Videos
         if not output_dir:
             output_dir = config.get('YouTubePath', config.get('DefaultPath', '.'))
         
-        opts['outtmpl'] = os.path.join(output_dir, '%(title)s.%(ext)s')
+        # If playlist_index is present, put in subfolder, otherwise flat
+        # Note: We use a general template that works for both. 
+        # For playlists, yt-dlp automatically handles folder structure if requested, 
+        # but we enforce: Output/PlaylistTitle/Title.ext or Output/Title.ext
+        
+        # We'll use a dynamic template. 
+        # %(playlist_title)s is only set if it is a playlist. 
+        # But to be safe, we'll let yt-dlp handle the directory structure if it's a playlist
+        # by using %(playlist_title)s in the path if available. 
+        # However, simplistic approach: default to organized structure.
+        
+        opts['outtmpl'] = {
+            'default': os.path.join(output_dir, '%(title)s.%(ext)s'),
+            'pl_thumbnail': '',
+            'chapter': os.path.join(output_dir, '%(playlist_title)s', '%(playlist_index)s - %(title)s.%(ext)s') # Fallback attempt
+        }
+        
+        # Better approach for mixed use:
+        # Use a flexible template that adapts. 
+        # If playlist, use subfolder. If not, don't.
+        # simple: Output/%(playlist_title&{} |)s%(title)s.%(ext)s
+        # Detailed:
+        opts['outtmpl'] = os.path.join(output_dir, '%(playlist_title&{}/|)s%(title)s.%(ext)s')
 
+        # Post-Processors
         if audio_only:
-            opts['postprocessors'] = [{
+            opts['postprocessors'].append({
                 'key': 'FFmpegExtractAudio',
                 'preferredcodec': 'mp3',
                 'preferredquality': '192',
-            }]
+            })
+        
+        # Always embed metadata and thumbnail
+        opts['postprocessors'].append({'key': 'FFmpegMetadata'})
+        opts['postprocessors'].append({'key': 'EmbedThumbnail'})
 
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=True)

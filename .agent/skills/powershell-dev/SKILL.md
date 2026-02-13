@@ -1,11 +1,11 @@
 ---
 name: powershell-dev
-description: Use when writing, refactoring, or testing PowerShell code. Enforces Protocol 10 (Standards), EXVS aesthetics, and Pester 5 testing requirements.
+description: Use when writing, refactoring, or testing PowerShell code. Enforces Protocol 10 (Standards), Protocol 11 (Architectural), and EmptyX Visual (EXVS) aesthetics.
 ---
 
-# PowerShell Development Standards
+# PowerShell Development Standards (EmptyX Ecosystem)
 
-## 1. Testing Standards (Mandatory)
+## 1. Testing Standards (Protocol 10 - Mandatory)
 - **Framework**: **Pester 5** is mandatory.
 - **Syntax**: Use `It` blocks, `Mock` for dependencies, and `Should` assertions.
 - **Coverage**: Critical paths MUST have integration tests.
@@ -24,45 +24,62 @@ Describe "Get-User" {
 }
 ```
 
-## 2. Architectural Standards
+## 2. Hybrid Core Architecture (Protocol 11)
 
-### Scaffolding Pattern
-- **Enterprise/Serene Pattern**:
-  - `Public/`: Exposed API functions.
-  - `Private/`: Internal helper functions.
-  - `Classes/`: Typed objects (if needed).
-  - `Enums/`: Enumerations.
+### The Core Concept
+- **Thin Wrapper (PowerShell)**: User interface, shell integration, parameter validation.
+- **Logic Core (Python)**: Heavy lifting, API interaction, complex processing.
+- **Rule**: Any logic requiring complex data structures or modern API interaction **MUST** be in Python.
+- **Complexity Threshold**: If a PowerShell function exceeds 50 lines of logic, refactor into the Python core.
 
-### Code Quality
-- **Naming**: Strict `Verb-Noun` format (e.g., `Get-SereneUser`, not `RetrieveUser`).
-- **Variables**: Descriptive names (`$Path` vs `$p`).
-- **Error Handling**: No `traps`. Use `try/catch` with `throw` for critical errors.
-
-## 3. Aesthetic Standards (EXVS)
-
-### Visual Output
-- **Banned**: `Write-Host` (Use `Write-SereneLog` or EXVS wrappers).
-- **Engine**: Integrate `Invoke-EXVS` for all TUI elements.
-- **Theme**: "Serene" (Pastels, breathable whitespace).
-- **Icons**: NerdFonts mandatory.
-
-### EXVS Example
-```powershell
-# BAD
-Write-Host "Downloading file..." -ForegroundColor Green
-
-# GOOD
-Invoke-EXVS -Type 'progress' -Message "Downloading file..." -Percent 45
+### Standardized Directory Structure
+```
+ModuleRoot/
+├── .agent/              # Agent Workflows & Skills
+├── .gemini/             # AppData & Context
+├── bin/                 # External binaries (ffmpeg, yt-dlp)
+├── core/                # Python Logic Core (Standard name)
+│   ├── engines/         # Specialized logic units
+│   ├── utils/           # Shared Python utilities
+│   └── main.py          # Python entry point
+├── Public/              # PS User Cmdlets (Thin Wrappers)
+├── Private/             # PS Internal Helpers (The Bridge)
+├── Tests/               # Hybrid Test Suite (Pester + Pytest)
+└── README.md            # SOTA Documentation
 ```
 
-## 4. Safety Protocols
-- **No Silent Failures**: Always handle errors visible to the user.
-- **Interactive Check**: Use `ShouldProcess` for destructive actions.
-- **Pathing**: Use `$PSScriptRoot` for relative paths, never hardcode `C:\`.
+### The Bridge Interface (PowerShell -> Python)
+Standardize the bridge to prevent failures:
+- **JSON First**: Pass data as compressed JSON payloads.
+- **Error Reliability**: Always wrap `Invoke-XCore` (or equivalent) in `try/catch`.
+- **Statelessness**: PowerShell should be stateless; it passes input and renders output.
 
-## 5. Documentation
-- **Comment-Based Help**: Mandatory for all Public functions (`.SYNOPSIS`, `.DESCRIPTION`, `.EXAMPLE`).
-- **Manifest**: maintain `.psd1` exports carefully.
+```powershell
+$Payload = @{ command = 'sync'; data = $Data } | ConvertTo-Json -Compress
+try {
+    $Result = Invoke-ProjectCore -Payload $Payload
+    return $Result | ConvertFrom-Json
+} catch {
+    throw "Bridge Failure: $($_.Exception.Message)"
+}
+```
+
+## 3. Aesthetic Standards (EmptyX Visual - EXVS)
+- **Engine**: Integrate `Invoke-EXVS` for all TUI elements.
+- **Banned**: Raw `Write-Host` (Use `Write-SereneLog` or EXVS wrappers).
+- **Python UX**: Python core MUST return JSON data; rendering is handled by PowerShell/Rich via EXVS.
+- **Visual Hierarchy**: Use formatting (Bold, Italic, Dim) and NerdFont icons.
+
+## 4. Quality Gate Hierarchy
+1. **L1: Static Audit**: Linting (PSScriptAnalyzer, Ruff) + Bridge Verification.
+2. **L2: Unit**: Functional tests (Pester, Pytest).
+3. **L3: Audit**: Full security and architectural audit before release.
+
+## 5. Implementation Artifacts
+Every major change must be documented in the brain directory:
+- `implementation_plan.md`: The "What" and "How".
+- `walkthrough.md`: The "Proof" and "Results".
+- `task.md`: The active progress tracker.
 
 > [!IMPORTANT]
-> If you are writing PowerShell, you MUST follow these standards. Violations will be rejected by the Quality Gate.
+> All code in the EmptyX ecosystem MUST follow these standards. Violations will be rejected.

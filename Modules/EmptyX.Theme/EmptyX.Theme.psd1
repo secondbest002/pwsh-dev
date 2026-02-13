@@ -80,7 +80,10 @@
 
         # Utility Helpers (Phase 7)
         'Write-SereneSpace',
-        'ConvertTo-RichSafeText'
+        'ConvertTo-RichSafeText',
+
+        # Prompt Theme Switcher (OMP)
+        'Set-PoshTheme'
     )
     
     AliasesToExport   = @(

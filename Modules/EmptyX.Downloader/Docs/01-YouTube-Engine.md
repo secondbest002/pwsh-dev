@@ -1,58 +1,75 @@
-# 📺 YouTube Downloader Engine Manual
+# 📺 YouTube Downloader Engine Manual (v2.0)
 
-> **Command**: `Get-YouTube`
-> **Engine**: `yt-dlp` (Wrapped)
-> **Status**: Production Ready
+> **Command**: `Get-YouTube` (alias `yt`)
+> **Core**: Hybrid Protocol 11 (Python + PowerShell)
+> **Engine**: `yt-dlp` / `aria2c` / `SponsorBlock`
+> **Persistence**: SQLite State Machine
 
-The YouTube Engine is the flagship component of `EmptyX.Downloader`. It wraps the powerful `yt-dlp` tool with a "Serene" user interface and smart library management.
+The v2.0 YouTube Engine is a high-resiliency media acquisition component designed for mass archiving, fault tolerance, and community-driven content cleaning.
 
-## 🎮 Usage Guide
+## 🎮 Specialist Usage
 
-### Basic Download
-Download a single video in the best available quality (up to 4K).
+### 🔄 Resilient Operations (Pause/Resume)
+Integrated SQLite tracking allows for robust resumption of interrupted sessions.
 ```powershell
-Get-YouTube -Url "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+# Stop a download midway? No problem.
+# Resume all pending or queued jobs from previous sessions:
+yt -Resume
 ```
 
-### Audio Only
-Extract high-quality audio (Opus/AAC/MP3) and tag it with metadata.
+### 🧹 Community Cleaning (SponsorBlock)
+Automatically detects and removes community-flagged "sponsor", "selfpromo", and "interaction" segments.
 ```powershell
-Get-YouTube -Url "..." -Quality audio
+# Get the pure content without the fluff
+yt "..." -SponsorBlock
 ```
 
-### Playlist Download
-Download an entire playlist. The engine will skip videos already in your history.
+### 🔍 Technical Archiving (Smart Filtering)
+Precision extraction for channel archiving and content curation.
 ```powershell
-Get-YouTube -Url "https://www.youtube.com/playlist?list=..."
+# Archive a channel: 2026 content only, skip everything < 1 minute (Shorts)
+yt $channel -DateAfter 20260101 -MinDuration 61
+
+# Keyword targeted batching
+yt $playlist -MatchTitle "Powershell|Rust|Go"
 ```
+
+### 📦 Massive Batches
+```powershell
+# Point to a list of URLs and let it run
+yt -BatchFile "C:\lists\to_download.txt" -Archive "archive.txt"
+```
+
+## 🛠️ Parameters Reference
+
+| Parameter | Type | Description |
+|:---|:---|:---|
+| `-Url` | `String` | URL of video/playlist/channel. |
+| `-Resume` | `Switch` | Resume all incomplete jobs from the local database. |
+| `-BatchFile` | `Path` | Read URLs from a text file. |
+| `-Archive` | `Path` | Skip videos recorded in this archive file (Deduplication). |
+| `-DateAfter` | `String` | Upload date threshold (YYYYMMDD). |
+| `-MinDuration`| `Int` | Minimum duration in seconds. |
+| `-Subtitles` | `Switch` | Download and embed subtitles (embeds by default). |
+| `-SponsorBlock`| `Switch` | Remove community-flagged sponsor segments. |
+| `-UseAria2c` | `Switch` | Force multi-threaded acceleration (16 connections). |
+
+## 🏗️ Technical Architecture
+
+### 🧠 The Persistent State Machine
+Every download is registered in `~/.emptyx/downloader/downloads.db`. 
+- **Life Cycle**: `QUEUED` ➔ `DOWNLOADING` ➔ `POST_PROCESSING` ➔ `COMPLETED`.
+- **Fault Tolerance**: If a process crashes, the next `-Resume` call picks up where it left off.
+- **Deduplication**: The `-Archive` flag provides an additional layer of ID-based skipping at the extractor level.
+
+### 🐍 Python Core Orchestration
+The engine routes through `Private/Resources/Python/core/download_manager.py`, which manages:
+1.  **Option Compilation**: Translates PS parameters into complex `yt-dlp` dicts.
+2.  **Hooks**: Custom progress and post-processor hooks for DB updates.
+3.  **Handoff**: Clean handoff between extraction and local storage.
+
+### 🎨 Visual Feedback
+The PowerShell frontend handles the **Serene Visuals**, while the Python core provides raw progress data for the spinner and progress bars.
 
 ---
-
-## 🛠️ Parameters
-
-| Parameter | Type | Default | Description |
-|:---|:---|:---|:---|
-| `-Url` | `String` | (Mandatory) | The URL of the video or playlist. |
-| `-Quality` | `String` | `best` | `best` (Video+Audio), `audio` (Audio only), `1080p`, `720p`. |
-| `-OutputFolder` | `String` | `(Auto)` | Override the default `~/Downloads/EmptyX/YouTube` destination. |
-| `-Theme` | `String` | `Serene` | Visual theme: `Serene`, `Cyberpunk`, `Minimal`. |
-| `-Force` | `Switch` | `$false` | Ignored history and re-download the file. |
-
----
-
-## 🏗️ Architecture
-
-### Visual Phases
-The engine follows a strict 3-phase visual process:
-1.  **Metadata Phase**: Fetches and displays video details (Title, Channel, Duration) in a **Cyan** panel.
-2.  **Progress Phase**: Shows real-time download status in a **Green** panel, featuring:
-    -   Animated Progress Bar
-    -   Sparkline Speed Graph (`Write-SereneSparkline`)
-    -   Accurate ETA
-3.  **Completion Phase**: Final summary in a **Success Green** panel.
-
-### Smart Deduping
-The engine maintains a JSON history file at `~/.emptyx/downloader/history_youtube.json`. Before downloading, it checks this history. If the URL exists, it skips the download immediately unless `-Force` is used.
-
-### Authentication
-To access age-restricted content or Premium videos, the engine automatically looks for a `cookies.txt` file exported from your browser.
+© 2026 EmptyX. High-Performance Media Acquisition.

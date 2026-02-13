@@ -78,7 +78,16 @@ description: Formalize the end of a coding session (Clean, Document, Commit).
 // turbo
 - Stage all changes: `git add .`
 - Show status: `git status`
-- **Ask User**: "Ready to commit & push these changes?"
+- **Ask User**: "Ready to commit & push these changes? (Default: No)"
+
+#### If User Says "Commit"
+// turbo
+- Commit: `git commit -m "[Session] <brief summary>"`
+- Push tags first: `git push --tags`
+- Push commits: `git push`
+
+#### Default (No Commit)
+- Skip push. "Changes staged but not committed."
 
 #### If Approved
 // turbo

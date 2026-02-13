@@ -12,5 +12,12 @@
         "Are we reinventing a wheel that someone else has already perfected?",
         "How much effort is required to maintain this vs a simpler alternative?",
         "Does this align with our existing 'Serene' design and Protocol 10 standards?"
+    ],
+    "refactoring_wisdom": [
+        "🧹 **The Purge**: If you haven't used it in 6 months, verify if you actually need it. Dead code is technical debt.",
+        "🏗️ **Monolith Breaker**: Any .psm1 file over 500 lines should be split into public/private functions.",
+        "🧪 **Testability Gap**: If you can't test it, you don't own it. Add Pester tests before changing logic.",
+        "✨ **Modernization**: Replace `System.Net.WebClient` with `Invoke-RestMethod`. Replace `WMI` with `CIM`.",
+        "📦 **Dependency Check**: Is this custom logic actually solved by a module on the PSGallery?"
     ]
 }

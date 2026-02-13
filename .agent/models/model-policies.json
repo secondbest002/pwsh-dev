@@ -78,7 +78,8 @@
                     "required_for": [
                         "architecture",
                         "complex_debugging",
-                        "security"
+                        "security",
+                        "planning"
                     ]
                 },
                 "perplexity-ask": {

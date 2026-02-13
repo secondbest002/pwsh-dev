@@ -32,15 +32,24 @@ function Initialize-DLPython {
         }
     }
 
-    # 3. Handle Requirements
-    if (Test-Path $RequirementsPath) {
-        Write-Host "Syncing Python requirements..." -ForegroundColor Gray
-        & $PythonExe -m pip install -q --upgrade pip
-        & $PythonExe -m pip install -q -r $RequirementsPath
-        if ($LASTEXITCODE -ne 0) {
-            Write-Error "Failed to install requirements."
-            return $false
+    # 3. Handle Requirements (with Marker File optimization)
+    $MarkerPath = Join-Path $VenvPath ".installed"
+    if ($Force -or -not (Test-Path $MarkerPath) -or -not (Test-Path $VenvPath)) {
+        if (Test-Path $RequirementsPath) {
+            Write-Host "Syncing Python requirements..." -ForegroundColor Gray
+            & $PythonExe -m pip install -q --upgrade pip
+            & $PythonExe -m pip install -q -r $RequirementsPath
+            if ($LASTEXITCODE -ne 0) {
+                Write-Error "Failed to install requirements."
+                return $false
+            }
+            # Create marker file to skip future checks
+            New-Item -Path $MarkerPath -ItemType File -Force | Out-Null
+            Write-Verbose "[Downloader] Python environment synchronized and marked."
         }
+    }
+    else {
+        Write-Verbose "[Downloader] Python environment already marked as synced. Skipping pip check."
     }
 
     $Script:DLPythonPath = $PythonExe
@@ -66,5 +75,18 @@ function Invoke-DLPython {
         return
     }
 
-    & $Script:DLPythonPath @ArgumentList
+    # Resolve absolute path to main.py and set PYTHONPATH
+    $PythonDir = Join-Path $Script:DLModuleRoot "Private\Resources\Python"
+    $MainPyPath = Join-Path $PythonDir "main.py"
+
+    # Set PYTHONPATH so 'from core.engines import ...' works from any directory
+    $env:PYTHONPATH = $PythonDir
+
+    # Replace 'main.py' with the absolute path in ArgumentList
+    $ResolvedArgs = $ArgumentList | ForEach-Object {
+        if ($_ -eq "main.py") { $MainPyPath } else { $_ }
+    }
+
+    & $Script:DLPythonPath @ResolvedArgs
 }
+

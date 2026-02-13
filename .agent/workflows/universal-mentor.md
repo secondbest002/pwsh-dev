@@ -8,30 +8,33 @@ description: High-level architectural guidance to prevent technology mismatches 
 
 ## Steps
 
-### 1. Wisdom Mirror (Looking Back)
-- **Scan**: Search `.agent/lessons/` for any files related to the user's current topic (e.g., "Python", "PowerShell", "Downloader", "TUI").
-- **Recall**: Identify specific "Traps" we've fallen into before.
-- **State**: Present the relevant lessons to the user as "Historical Context".
+### 1. Mode Selection (The Sensei's Hat)
+- **Action**: Ask the user what kind of guidance they need:
+    - **Architect**: High-level design, patterns, and trade-offs.
+    - **Auditor**: Security, safety, and protocol compliance.
+    - **Optimizer**: Performance, speed, and technical debt reduction.
 
-### 2. Concept Scrutiny (The Challenge)
-- **Action**: Load heuristics from `.agent/resources/mentor_principles.json`.
-- **Logic**: Challenge the user's initial tech stack or approach:
-    - "You chose [Tech X]. Have we considered if [Tech Y] is better for the heavy lifting?"
-    - "How does this fit with our previous decision to use Python-based cores for data scraping?"
-- **Listen**: Wait for the user to defend or refine their choice.
+### 2. Adaptive Scrutiny
+- **Mode: Architect**:
+    - **Insight**: Search `.agent/lessons/` for related architectural patterns.
+    - **Challenge**: Load heuristics from `mentor_principles.json`. Challenge the tech stack choice.
+- **Mode: Auditor**:
+    - **Scan**: Run `PSScriptAnalyzer` or `Ruff` on the target code.
+    - **Verify**: Check against Protocol 11 (Hybrid Core) and Protocol 10 (Standards).
+- **Mode: Optimizer**:
+    - **Identify**: Look for "Code Smells" (Monolithic files, hardcoded paths).
+    - **Benchmark**: Suggest performance targets and simplification strategies.
 
 ### 3. Trade-off Matrix (The Balance)
-- **Analyze**: Contrast two or three possible paths.
-- **Dimensions**:
-    - **Development Speed** vs **Runtime Performance**.
-    - **Aesthetics** vs **Maintainability**.
-    - **Integration Complexity** vs **Portability**.
-- **Draft**: Create a `mentor_guidance.md` artifact showing the comparison.
+- **Logic**: Compare approaches based on the selected mode:
+    - *Architect*: Speed vs Maintainability.
+    - *Auditor*: Safety vs Convenience.
+    - *Optimizer*: Current State vs Ideal State.
+- **Draft**: Create a `mentor_guidance.md` artifact.
 
 ### 4. The Sensei's Verdict
-- **Logic**: Apply Protocol 10 and Serene Design principles.
-- **Action**: Provide a clear recommendation.
-- **Handoff**: Suggest moving to `/universal-blueprint` to detail the requirements once the "Mentor" phase is cleared.
+- **Action**: Provide a clear recommendation based on the selected mode.
+- **Handoff**: Suggest moving to `/universal-blueprint` for implementation planning.
 
 ---
 > [!IMPORTANT]

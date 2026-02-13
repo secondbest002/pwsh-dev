@@ -13,6 +13,7 @@ Detailed specifications for each available model.
 | **Speed** | Slow (minute-scale) |
 | **Cost** | High ($15/M tokens) |
 | **Context** | 200K tokens |
+| **Role** | Heavy Coding & Logic |
 
 ### Strengths
 - State-of-the-art debugging and code correction
@@ -40,6 +41,7 @@ Detailed specifications for each available model.
 | **Speed** | Medium |
 | **Cost** | Medium |
 | **Context** | 200K tokens |
+| **Role** | Heavy Coding & Logic |
 
 ### Strengths
 - Strong reasoning with Extended Thinking
@@ -65,6 +67,7 @@ Detailed specifications for each available model.
 | **Speed** | Fast |
 | **Cost** | Low-Medium |
 | **Context** | 200K tokens |
+| **Role** | Interactive Coding |
 
 ### Strengths
 - Fast and responsive
@@ -89,6 +92,7 @@ Detailed specifications for each available model.
 | **Speed** | Medium |
 | **Cost** | Medium |
 | **Context** | 1M tokens |
+| **Role** | Planning & Strategy |
 
 ### Strengths
 - Massive 1M token context window
@@ -119,6 +123,7 @@ Detailed specifications for each available model.
 | **Speed** | Fast |
 | **Cost** | Low |
 | **Context** | 1M tokens |
+| **Role** | Light Coding |
 
 ### Strengths
 - Faster than High mode
@@ -143,6 +148,7 @@ Detailed specifications for each available model.
 | **Speed** | Very Fast (218 tokens/sec) |
 | **Cost** | Low |
 | **Context** | 1M tokens |
+| **Role** | Light Coding (Fast) |
 
 ### Strengths
 - 3x faster than Pro

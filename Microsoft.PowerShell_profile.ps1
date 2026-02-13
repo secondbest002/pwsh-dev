@@ -31,23 +31,63 @@ if (Test-Path $MyBin) {
 try {
     Import-Module EmptyX.Core -Force -DisableNameChecking -WarningAction SilentlyContinue
     Import-Module EmptyX.Theme -Force -DisableNameChecking -WarningAction SilentlyContinue
+    Import-Module Terminal-Icons -Force -DisableNameChecking -WarningAction SilentlyContinue
+    
+    # [Serene Trinity]
+    if (Get-Command zoxide -ErrorAction SilentlyContinue) { Invoke-Expression (&zoxide init powershell) }
+    if (Get-Module -ListAvailable PSFzf) { Import-Module PSFzf }
+    if (Get-Command bat -ErrorAction SilentlyContinue) { Set-Alias cat bat }
+    if (Get-Command glow -ErrorAction SilentlyContinue) { Set-Alias view glow }
 }
 catch {
     Write-Verbose "Profile Load Error: $_"
 }
 
-# [4] VISUALS (Starship - faster than OMP)
+# [4] VISUALS (Oh My Posh)
 # ------------------------------------------------------------------------------
+# Migrated from Starship → OMP on 2026-02-13.
+# To revert: uncomment Starship block below, comment out OMP block.
+# --- Starship (disabled) ---
+# try {
+#     if (Get-Command starship -ErrorAction SilentlyContinue) {
+#         Invoke-Expression (&starship init powershell)
+#     }
+# } catch { Write-Verbose "Starship init error: $_" }
+# --- Oh My Posh ---
 try {
-    if (Get-Command starship -ErrorAction SilentlyContinue) {
-        Invoke-Expression (&starship init powershell)
+    if (Get-Command oh-my-posh -ErrorAction SilentlyContinue) {
+        # Resolve persistent theme choice
+        $PoshConfigPath = Join-Path $HOME '.config\emptyx\posh-theme.json'
+        $PoshDefaultTheme = 'clean-detailed'
+
+        if (Test-Path $PoshConfigPath) {
+            $PoshCfg = Get-Content $PoshConfigPath -Raw | ConvertFrom-Json
+            $PoshThemeName = $PoshCfg.theme
+        }
+        if (-not $PoshThemeName) { $PoshThemeName = $PoshDefaultTheme }
+
+        # Resolve full path to the .omp.json file
+        $PoshThemesRoot = Join-Path (Split-Path (Get-Command oh-my-posh).Source) '..\apps\oh-my-posh\current\themes'
+        $PoshThemesRoot = (Resolve-Path $PoshThemesRoot -ErrorAction SilentlyContinue).Path
+        if (-not $PoshThemesRoot) {
+            # Fallback: Scoop shim layout
+            $PoshThemesRoot = Join-Path $HOME 'scoop\apps\oh-my-posh\current\themes'
+        }
+
+        $PoshThemeFile = Join-Path $PoshThemesRoot "$PoshThemeName.omp.json"
+        if (-not (Test-Path $PoshThemeFile)) {
+            # If the chosen theme file is missing, fall back to default
+            $PoshThemeFile = Join-Path $PoshThemesRoot "$PoshDefaultTheme.omp.json"
+        }
+
+        oh-my-posh init pwsh --config $PoshThemeFile | Invoke-Expression
     }
     else {
-        Write-Verbose "Starship not found in PATH. Skipping prompt customization."
+        Write-Verbose 'Oh My Posh not found in PATH. Skipping prompt customization.'
     }
 }
 catch {
-    Write-Verbose "Starship init error: $_"
+    Write-Verbose "OMP init error: $_"
 }
 
 # [5] INTELLISENSE (PSReadLine)

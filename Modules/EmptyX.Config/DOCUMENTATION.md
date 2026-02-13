@@ -36,8 +36,7 @@ Set-EXConfig -Key "Theme.Palette" -Value "Nord"
 $palette = Get-EXConfig -Key "Theme.Palette"
 # Returns: "Nord"
 
-# Get nested configuration
-$apiKey = Get-EXConfig -Key "Librarian.ApiKey"
+
 
 # Get all configuration
 $allConfig = Get-EXConfig
@@ -56,11 +55,7 @@ Set-EXConfig -Key "Downloader.Settings" -Value @{
 $settings = Get-EXConfig -Key "Downloader.Settings"
 $settings.OutputPath  # "C:\Downloads"
 
-# Store array
-Set-EXConfig -Key "Librarian.Engines" -Value @("GeminiAPI", "GeminiCLI", "Ghost")
 
-# Retrieve array
-$engines = Get-EXConfig -Key "Librarian.Engines"
 ```
 
 ### Configuration Management
@@ -117,11 +112,7 @@ $env:APPDATA\EmptyX\config.json
     "Palette": "Nord",
     "Icons": "NerdFont"
   },
-  "Librarian": {
-    "ApiKey": "your-api-key",
-    "CachePath": "C:\\Cache\\Librarian",
-    "EnableGhost": true
-  },
+
   "Downloader": {
     "OutputPath": "C:\\Downloads",
     "SmartSort": true,
@@ -144,11 +135,7 @@ $env:APPDATA\EmptyX\config.json
 - `Theme.Palette` - Active color theme
 - `Theme.Icons` - Icon set (NerdFont)
 
-### EmptyX.Librarian
-- `Librarian.ApiKey` - Gemini API key
-- `Librarian.CachePath` - Documentation cache
-- `Librarian.EnableGhost` - Ghost mode enabled
-- `Librarian.EnableAnalytics` - Analytics enabled
+
 
 ### EmptyX.Downloader
 - `Downloader.OutputPath` - Default download path
@@ -225,19 +212,6 @@ Import-EXConfig -Path "C:\Backup\config-20260109.json"
 
 ---
 
-## 🎯 Integration
-
-Used by all EmptyX modules:
-```powershell
-# EmptyX.Theme
-$palette = Get-EXConfig -Key "Theme.Palette"
-Set-SerenePalette -Theme $palette
-
-# EmptyX.Librarian
-$apiKey = Get-EXConfig -Key "Librarian.ApiKey"
-Initialize-LibrarianBrain -ApiKey $apiKey
-
-# EmptyX.Downloader
 $outputPath = Get-EXConfig -Key "Downloader.OutputPath"
 Get-YouTube -Url $url -OutputPath $outputPath
 ```

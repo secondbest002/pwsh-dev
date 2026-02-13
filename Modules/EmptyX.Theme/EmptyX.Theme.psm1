@@ -84,5 +84,6 @@ export-modulemember -function @(
     "Test-EXVSHealth",
     "Show-SereneDemo",
     "Write-SereneSpace",
-    "ConvertTo-RichSafeText"
+    "ConvertTo-RichSafeText",
+    "Set-PoshTheme"
 ) -alias @("Invoke-RichRender")

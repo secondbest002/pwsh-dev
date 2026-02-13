@@ -143,6 +143,16 @@ Start with simple prompts, add complexity only when needed:
 [System Context] → [Task Instruction] → [Examples] → [Input Data] → [Output Format]
 ```
 
+### Temporal Anchoring
+
+Force the model to adopt a specific timeframe to avoid stale training data bias.
+
+**Pattern:**
+> "Current Context: [Season] [Year]. You MUST prioritize knowledge, patterns, and library versions relevant to this era."
+
+**Example:**
+> "Context: Early 2026. Do not use Python 3.8 patterns; use 3.12+ features like TypedDict and generic type aliases."
+
 ### Error Recovery
 
 Build prompts that gracefully handle failures:

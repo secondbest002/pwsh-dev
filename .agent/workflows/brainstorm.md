@@ -13,7 +13,11 @@ In this workflow, the Agent will act as a **Mentor/Advisor**. The focus is not o
 
 ### 1. Sparking Inspiration (Penggalian Inspirasi)
 - The USER provides a topic or module to develop (e.g., "EmptyX.Librarian").
-- **External Scan**: Use `perplexity-ask` to find "State of the Art" ideas in the broader tech world (e.g., "What are the latest CLI trends for [Topic]?").
+- **External Scan**: Use `perplexity-ask` to find "State of the Art" ideas in the broader tech world (e.g., "What are the latest CLI trends for [Topic] in 2026?").
+- **Temporal Anchor**: Filter ideas for relevance in the Late 2025 / Early 2026 landscape. Avoid deprecated or legacy concepts.
+- **Super-Model Ideation (Optional)**: If you need "Out of the Box" thinking, invoke `polyglot-researcher`.
+    - Ask Kimi/Gemini: "Give me 5 radical, futuristic features for [Topic] based on 2026 trends."
+    - Paste results into `.agent/research_handoff.md`.
 - The Agent (The Wise Mentor) provides **3-5 unique feature ideas** that haven't been thought of before.
 - **Requirement**: Each idea must be accompanied by **"Why Is This Useful?"** (Utility Analogy).
 
