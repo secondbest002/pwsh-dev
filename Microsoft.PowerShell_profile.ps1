@@ -24,23 +24,24 @@ if (Test-Path $MyBin) {
     }
 }
 
+# [2.5] THE SERENE TRINITY (Core Tools)
+# ------------------------------------------------------------------------------
+# These tools are prioritized for robust execution regardless of module state.
+if (Get-Command zoxide -ErrorAction SilentlyContinue) { zoxide init powershell | Out-String | Invoke-Expression }
+if (Get-Module -ListAvailable PSFzf) { Import-Module PSFzf -ErrorAction SilentlyContinue }
+if (Get-Command bat -ErrorAction SilentlyContinue) { Set-Alias cat bat }
+if (Get-Command glow -ErrorAction SilentlyContinue) { Set-Alias view glow }
+
 # [3] VITAL IMPORTS (Startup)
 # ------------------------------------------------------------------------------
-# Suppress unapproved verb warnings and load essential modules
 # Suppress unapproved verb warnings and load essential modules
 try {
     Import-Module EmptyX.Core -Force -DisableNameChecking -WarningAction SilentlyContinue
     Import-Module EmptyX.Theme -Force -DisableNameChecking -WarningAction SilentlyContinue
     Import-Module Terminal-Icons -Force -DisableNameChecking -WarningAction SilentlyContinue
-    
-    # [Serene Trinity]
-    if (Get-Command zoxide -ErrorAction SilentlyContinue) { Invoke-Expression (&zoxide init powershell) }
-    if (Get-Module -ListAvailable PSFzf) { Import-Module PSFzf }
-    if (Get-Command bat -ErrorAction SilentlyContinue) { Set-Alias cat bat }
-    if (Get-Command glow -ErrorAction SilentlyContinue) { Set-Alias view glow }
 }
 catch {
-    Write-Verbose "Profile Load Error: $_"
+    Write-Verbose "Module Load Error: $_"
 }
 
 # [4] VISUALS (Oh My Posh)

@@ -240,6 +240,15 @@
       ]
     },
     {
+      "path": ".agent/lessons/031-serene-reading-watch-mode.md",
+      "id": "031-serene-reading-watch-mode",
+      "tags": [
+        "ux",
+        "exvs",
+        "doc"
+      ]
+    },
+    {
       "path": ".agent/lessons/README.md",
       "id": "README",
       "tags": [
