@@ -1,73 +1,109 @@
 function Get-YouTube {
     <#
     .SYNOPSIS
-        Downloads videos from YouTube using the EmptyX 2.0 Download Manager.
+        Specialist Media Acquisition – YouTube Specialist Core v2.0.
+
     .DESCRIPTION
-        Feature-rich YouTube downloader with support for playlists, channels,
-        date filtering, subtitle download, SponsorBlock, batch files, and
-        resume from interrupted downloads.
+        EmptyX.Downloader delivers a premium, resilient YouTube acquisition experience.
+        Powered by a Python-SQLite hybrid core, it supports professional-grade features:
+        - [RESILIENCY] SOTA 2026 extraction with native SQLite resumption.
+        - [SMART FILTERING] Filter by upload date, duration, and regex title matching.
+        - [AD-FREE] Native SponsorBlock integration for segment removal.
+        - [EFFICIENCY] Archive-based deduplication and multi-threaded fragment downloads.
+
     .PARAMETER Url
-        YouTube video, playlist, or channel URL.
+        [Target] YouTube video, playlist, or channel URL. Supports piping.
+
     .PARAMETER Quality
-        Quality preset: best, 2160p, 1080p, 720p, 480p, 360p.
+        [Media] Quality preset. Options: best, 2160p, 1440p, 1080p, 720p, 480p, 360p. Default: best.
+
     .PARAMETER Output
-        Output directory.
+        [Path] Directory for saved media. Defaults to current directory.
+
     .PARAMETER AudioOnly
-        Extract audio only.
+        [Media] Extract high-quality audio only.
+
     .PARAMETER AudioFormat
-        Audio format when using -AudioOnly (mp3, flac, m4a). Default: mp3.
+        [Media] Format for -AudioOnly (mp3, flac, m4a). Default: mp3.
+
     .PARAMETER BatchFile
-        Path to a text file with URLs (one per line).
+        [Control] Path to text file containing URLs (one per line).
+
     .PARAMETER Resume
-        Resume all incomplete downloads from previous sessions.
+        [Control] Auto-resume all incomplete downloads tracked in the SQLite database.
+
     .PARAMETER Archive
-        Path to archive file. Already-downloaded videos are skipped.
+        [Persistence] Path to archive/history file. Previously downloaded videos are skipped.
+
     .PARAMETER BreakOnExisting
-        Stop processing playlist when hitting an already-downloaded video.
+        [Optimizer] Stop processing a playlist immediately when an archived video is found.
+
     .PARAMETER DateAfter
-        Only download videos uploaded after this date (YYYYMMDD).
+        [Filter] Only download videos uploaded after this date (YYYYMMDD).
+
     .PARAMETER DateBefore
-        Only download videos uploaded before this date (YYYYMMDD).
+        [Filter] Only download videos uploaded before this date (YYYYMMDD).
+
     .PARAMETER MinDuration
-        Minimum video duration in seconds (filters out shorts).
+        [Filter] Minimum video duration in seconds. Ideal for filtering out "Shorts".
+
     .PARAMETER MaxDuration
-        Maximum video duration in seconds.
+        [Filter] Maximum video duration in seconds.
+
     .PARAMETER MatchTitle
-        Regex pattern: only download videos with matching titles.
+        [Filter] Regex pattern: only download videos with matching titles.
+
     .PARAMETER RejectTitle
-        Regex pattern: skip videos with matching titles.
+        [Filter] Regex pattern: skip videos with matching titles.
+
     .PARAMETER Subtitles
-        Download and embed subtitles.
+        [Media] Download and embed subtitles into the container.
+
     .PARAMETER SubLangs
-        Subtitle languages (comma-separated). Default: en,id.
+        [Media] Subtitle languages (comma-separated). Default: en,id.
+
     .PARAMETER SponsorBlock
-        Remove sponsor segments using SponsorBlock.
+        [Media] Automatically remove sponsor, intro, and outro segments.
+
     .PARAMETER PlaylistItems
-        Playlist item selection (e.g., "1-10", "1,3,5").
+        [Control] Selection string (e.g., "1-10", "1,3,5", "1,2,5-10").
+
     .PARAMETER PlaylistReverse
-        Download playlist items in reverse order.
+        [Control] Download items in reverse order.
+
     .PARAMETER Cookies
-        Path to cookies file (Netscape format).
+        [Security] Path to Netscape-format cookies file for authenticated downloads.
+
     .PARAMETER BrowserCookies
-        Browser to extract cookies from (chrome, firefox, edge).
+        [Security] Extract cookies from local browser (chrome, firefox, edge, safari).
+
     .PARAMETER Proxy
-        Proxy URL for network requests.
+        [Network] Proxy URL (e.g., http://user:pass@host:port).
+
     .PARAMETER RateLimit
-        Download rate limit (e.g., "5M" for 5MB/s).
+        [Network] Download speed limit (e.g., "5M", "500K").
+
     .PARAMETER UseAria2c
-        Use aria2c as external downloader for acceleration.
+        [Accelerator] Use aria2c for multi-connection acceleration.
+
     .PARAMETER ConcurrentFragments
-        Number of concurrent fragment downloads. Default: 4.
-    .PARAMETER Verbose
-        Enable debug-level logging.
+        [Accelerator] Number of concurrent connection fragments. Default: 4.
+
     .EXAMPLE
-        Get-YouTube "https://youtube.com/watch?v=dQw4w9WgXcQ"
+        yt "https://youtube.com/watch?v=dQw4w9WgXcQ"
+        Standard download using the highest available quality.
+
     .EXAMPLE
-        Get-YouTube "https://youtube.com/@channel" -DateAfter 20250101 -MinDuration 61
+        yt "https://youtube.com/@TheOffice" -DateAfter 20250101 -MinDuration 61
+        Archive a channel: Only videos from 2025 onwards, skipping contents under 1 minute.
+
     .EXAMPLE
-        Get-YouTube -BatchFile ./urls.txt -Archive ./archive.txt -Subtitles
+        yt -BatchFile ./urls.txt -Archive ./history.txt -Subtitles -SponsorBlock
+        Professional mass-acquisition with deduplication, subtitles, and sponsor segment removal.
+
     .EXAMPLE
-        Get-YouTube -Resume
+        yt -Resume
+        Statelessly continue all pending downloads from the last session.
     #>
     [CmdletBinding()]
     [Alias("yt")]

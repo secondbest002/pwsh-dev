@@ -1,29 +1,43 @@
 ﻿function Get-TikTok {
     <#
     .SYNOPSIS
-        Downloads TikTok videos or entire profiles using Titanium Core.
+        Specialist Media Acquisition – TikTok Titanium Core v2.0.
+
     .DESCRIPTION
-        Supports single video URLs and profile URLs. Profile downloads use 
-        Titanium Core (Playwright Scout + Cobalt Harvester + TitaniumDome safety).
+        EmptyX.Downloader uses the "Titanium Core" for TikTok acquisition,
+        combining Playwright-based scouting with Cobalt-grade harvesting.
+        
+        Features:
+        - [DOME] TitaniumDome safety delays to prevent anti-scraping triggers.
+        - [WATERMARK-FREE] Pure video extraction without platform watermarks.
+        - [MASS-ACQUISITION] Supports entire profile scraping with customizable limits.
+
     .PARAMETER Url
-        TikTok video or profile URL (e.g., https://www.tiktok.com/@username).
+        [Target] TikTok video URL or profile URL (e.g., https://www.tiktok.com/@username).
+
     .PARAMETER Output
-        Output directory override.
+        [Path] Directory for saved media. Defaults to current directory.
+
     .PARAMETER MaxVideos
-        Maximum videos to download from a profile (default: 50).
+        [Control] Maximum number of videos to scout from a profile. Default: 50.
+
     .PARAMETER Headless
-        Run browser invisibly (default: true). Use -Headless:$false to debug.
+        [Diagnostics] Run invisible browser. Set to $false to observe the Titanium Scout in action.
+
     .PARAMETER SafeMode
-        Enable stricter safety delays (slower but safer).
+        [Optimizer] Enable extra safety delays between harvests. Recommended for long scraping sessions.
+
     .EXAMPLE
-        tt @google
-        Downloads videos from the @google profile using Titanium Core.
+        tt @elonmusk
+        Acquire the latest 50 videos from the specified profile (watermark-free).
+
     .EXAMPLE
-        Get-TikTok -Url "https://www.tiktok.com/@user/video/123" -Output "D:\Videos"
-        Downloads a single video to the specified folder.
+        tt "https://www.tiktok.com/@user/video/..." -Output "D:\Media\TT"
+        Download a single video directly.
+
     .EXAMPLE
-        tt "https://www.tiktok.com/@creator" -MaxVideos 100 -Headless:$false
-        Scout 100 videos with visible browser for debugging.
+        tt @google -MaxVideos 100 -Headless:$false -SafeMode
+        Deep-scrape 100 videos with visible diagnostics and maximum safety protocols.
     #>
     [CmdletBinding()]
     [Alias("tt", "tk")]

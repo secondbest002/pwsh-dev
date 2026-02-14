@@ -27,7 +27,14 @@ if (Test-Path $MyBin) {
 # [2.5] THE SERENE TRINITY (Core Tools)
 # ------------------------------------------------------------------------------
 # These tools are prioritized for robust execution regardless of module state.
-if (Get-Command zoxide -ErrorAction SilentlyContinue) { zoxide init powershell | Out-String | Invoke-Expression }
+try {
+    if (Get-Command zoxide -ErrorAction SilentlyContinue) {
+        zoxide init powershell | Out-String | Invoke-Expression
+    }
+}
+catch {
+    Write-Verbose "Zoxide init skipped: $_"
+}
 if (Get-Module -ListAvailable PSFzf) { Import-Module PSFzf -ErrorAction SilentlyContinue }
 if (Get-Command bat -ErrorAction SilentlyContinue) { Set-Alias cat bat }
 if (Get-Command glow -ErrorAction SilentlyContinue) { Set-Alias view glow }
@@ -38,10 +45,20 @@ if (Get-Command glow -ErrorAction SilentlyContinue) { Set-Alias view glow }
 try {
     Import-Module EmptyX.Core -Force -DisableNameChecking -WarningAction SilentlyContinue
     Import-Module EmptyX.Theme -Force -DisableNameChecking -WarningAction SilentlyContinue
-    Import-Module Terminal-Icons -Force -DisableNameChecking -WarningAction SilentlyContinue
 }
 catch {
-    Write-Verbose "Module Load Error: $_"
+    Write-Verbose "Core Module Load Error: $_"
+}
+
+# Terminal-Icons: Use explicit path (module-by-name resolution is unreliable for this module)
+$TerminalIconsPath = Join-Path $HOME 'Documents\PowerShell\Modules\Terminal-Icons\0.11.0\Terminal-Icons.psd1'
+if (Test-Path $TerminalIconsPath) {
+    try {
+        Import-Module $TerminalIconsPath -Force -DisableNameChecking -WarningAction SilentlyContinue
+    }
+    catch {
+        Write-Verbose "Terminal-Icons load skipped: $_"
+    }
 }
 
 # [4] VISUALS (Oh My Posh)

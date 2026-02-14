@@ -76,6 +76,9 @@ $AppAliases = @{
     word = 'C:\Program Files\Microsoft Office\Root\Office16\WINWORD.EXE'
 }
 
+# Register rhelp alias
+Set-Alias -Name rhelp -Value Show-RichHelp -Scope Global -Description "Rich Help Renderer" -ErrorAction SilentlyContinue
+
 foreach ($Alias in $AppAliases.GetEnumerator()) {
     if (Test-Path $Alias.Value) {
         Set-Alias -Name $Alias.Key -Value $Alias.Value -Scope Global -Description "App: $($Alias.Key)"
@@ -156,6 +159,7 @@ Export-ModuleMember -Function @(
     
     # === HELP ===
     'Get-EXHelp',
+    'Show-RichHelp',
     
     # === PUBLIC UTILITIES ===
     'Remove-ToRecycleBin',
@@ -170,5 +174,6 @@ Export-ModuleMember -Function @(
     'sudo',
     'reload',
     'vlc',
-    'word'
+    'word',
+    'rhelp'
 )

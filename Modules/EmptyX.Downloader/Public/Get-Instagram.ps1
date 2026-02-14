@@ -1,26 +1,47 @@
 ﻿function Get-Instagram {
     <#
     .SYNOPSIS
-        Downloads Instagram content using the Python Core.
+        Specialist Media Acquisition – Instagram Extraction Core v2.0.
+
     .DESCRIPTION
-        Supports downloading Posts (default), Stories, Highlights, Reels, and Tagged posts from a profile.
+        EmptyX.Downloader provides SOTA Instagram acquisition. It can target
+        profiles, posts, and session-locked content like Stories and Highlights.
+        
+        Note: Authenticated content (Stories/Highlights) may require -Cookies
+        or being logged into a supported browser on your system.
+
     .PARAMETER Target
-        Instagram profile URL or username.
+        [Target] Instagram profile URL, post URL, or username.
+
     .PARAMETER Output
-        Output directory.
+        [Path] Directory for saved media.
+
     .PARAMETER SmartUpdate
-        Only download recent posts (limit 20).
+        [Control] Smart-Scrape mode: Only download the most recent 20 posts from the profile.
+
     .PARAMETER Stories
-        Download Stories instead of posts.
+        [Type] Toggle: Download active Stories from the specified profile.
+
     .PARAMETER Highlights
-        Download Highlights instead of posts.
+        [Type] Toggle: Download saved Highlights from the specified profile.
+
     .PARAMETER Tagged
-        Download Tagged posts instead of user posts.
+        [Type] Toggle: Download "Tagged" posts instead of the main profile feed.
+
     .PARAMETER Reels
-        Download Reels instead of posts.
+        [Type] Toggle: Download only Reels content.
+
     .EXAMPLE
-        ig facebook -Stories
-        Downloads stories from the @facebook account.
+        ig "https://instagram.com/p/..."
+        Download a single post (Image/Carousel/Reel).
+
+    .EXAMPLE
+        ig @nasa -Stories -Highlights
+        Acquire temporary content (Stories & Highlights) from the @nasa profile.
+
+    .EXAMPLE
+        ig "https://instagram.com/user" -SmartUpdate -Output "C:\Dump"
+        Synchronize the last 20 posts from a user to a specific directory.
     #>
     [CmdletBinding(DefaultParameterSetName = "Default")]
     [Alias("ig")]

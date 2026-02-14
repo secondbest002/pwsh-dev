@@ -1,6 +1,6 @@
 @{
     RootModule        = 'EmptyX.Core.psm1'
-    ModuleVersion     = '3.1.0'
+    ModuleVersion     = '3.2.0'
     Author            = 'Firda'
     Description       = 'EmptyX Foundation Layer v3 - Auto-Discovery, Events, Telemetry, HealthCheck, Enterprise Primitives'
     
@@ -57,6 +57,7 @@
         
         # === HELP ===
         'Get-EXHelp',
+        'Show-RichHelp',
         
         # === PUBLIC UTILITIES ===
         'Remove-ToRecycleBin',
@@ -73,6 +74,7 @@
         'sudo',
         'reload',
         'vlc',
-        'word'
+        'word',
+        'rhelp'
     )
 }
