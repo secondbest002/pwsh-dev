@@ -23,7 +23,7 @@ function Show-SereneDemo {
     $Rows = @()
     foreach ($Key in $Palette.Keys) {
         $Color = $Palette[$Key]
-        $Rows += @($Key, "[$Color]████████ $Color`[/]")
+        $Rows += , @($Key, "[$Color]████████ $Color`[/]")
     }
     Write-SereneTable -Title "Active Palette" -Columns @("Token", "Preview") -Rows $Rows -Style "Rounded"
     
@@ -46,16 +46,16 @@ function Show-SereneDemo {
     Write-SereneRule -Label "Analytics & Data"
     
     Write-SereneChart -Title "System Load" -Values @{
-        "CPU" = 45
-        "Memory" = 72
-        "Disk" = 23
+        "CPU"     = 45
+        "Memory"  = 72
+        "Disk"    = 23
         "Network" = 12
     }
     
     Write-SereneBreakdown -Title "Storage Usage" -Items @(
-        @{Label="System"; Value=30; Color="primary"}
-        @{Label="Data"; Value=50; Color="success"}
-        @{Label="Free"; Value=20; Color="muted"}
+        @{Label = "System"; Value = 30; Color = "primary" }
+        @{Label = "Data"; Value = 50; Color = "success" }
+        @{Label = "Free"; Value = 20; Color = "muted" }
     )
     
     Start-Sleep -Seconds 1

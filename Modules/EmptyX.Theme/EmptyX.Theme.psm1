@@ -83,7 +83,8 @@ export-modulemember -function @(
     "Get-SerenePaletteList",
     "Test-EXVSHealth",
     "Show-SereneDemo",
+    "Show-EXVSDemo",
     "Write-SereneSpace",
     "ConvertTo-RichSafeText",
     "Set-PoshTheme"
-) -alias @("Invoke-RichRender")
+) -alias @("Invoke-RichRender", "exvs")

@@ -77,6 +77,7 @@
         'Export-EXVSScreenshot',
         'Test-EXVSHealth',
         'Show-SereneDemo',
+        'Show-EXVSDemo',
 
         # Utility Helpers (Phase 7)
         'Write-SereneSpace',
@@ -87,6 +88,7 @@
     )
     
     AliasesToExport   = @(
-        'Invoke-RichRender'
+        'Invoke-RichRender',
+        'exvs'
     )
 }

@@ -80,8 +80,14 @@ class HelpRenderer:
         self.synopsis = data.get("Synopsis", "").strip()
         self.syntax_str = data.get("SyntaxStr", "").strip()
         self.description = data.get("DescriptionText", "").strip()
-        self.parameters = data.get("ParametersList") or []
-        self.examples = data.get("ExamplesList") or []
+        
+        # Ensure collections are always lists (PS ConvertTo-Json collapses single items)
+        params = data.get("ParametersList") or []
+        self.parameters = params if isinstance(params, list) else [params]
+        
+        examples = data.get("ExamplesList") or []
+        self.examples = examples if isinstance(examples, list) else [examples]
+        
         self.related_links = data.get("RelatedLinksText", "").strip()
 
     # ─────────────────────────────────────────────────────────────────────
