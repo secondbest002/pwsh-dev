@@ -3,9 +3,9 @@ name: systematic-debugging
 description: Use when encountering any bug, test failure, or unexpected behavior, before proposing fixes
 ---
 
-# Systematic Debugging
+# Systematic Debugging 🧠
 
-## Overview
+## Overview 󰈈
 
 Random fixes waste time and create new bugs. Quick patches mask underlying issues.
 
@@ -13,13 +13,12 @@ Random fixes waste time and create new bugs. Quick patches mask underlying issue
 
 **Violating the letter of this process is violating the spirit of debugging.**
 
-## The Iron Law
+## The Iron Law ⚖️
 
-```
-NO FIXES WITHOUT ROOT CAUSE INVESTIGATION FIRST
-```
-
-If you haven't completed Phase 1, you cannot propose fixes.
+> [!CAUTION]
+> **NO FIXES WITHOUT ROOT CAUSE INVESTIGATION FIRST**
+> 
+> If you haven't completed Phase 1, you cannot propose fixes.
 
 ## When to Use
 
@@ -47,65 +46,25 @@ Use for ANY technical issue:
 
 You MUST complete each phase before proceeding to the next.
 
-### Phase 1: Root Cause Investigation
+### Phase 1: Root Cause Investigation  triage
 
 **BEFORE attempting ANY fix:**
 
-1. **Read Error Messages Carefully**
-   - Don't skip past errors or warnings
-   - They often contain the exact solution
-   - Read stack traces completely
-   - Note line numbers, file paths, error codes
+1. **Read Error Messages Carefully** 󰅚
+   - Don't skip past errors or warnings.
+   - Read stack traces completely.
+   - Note line numbers, file paths, error codes.
 
-2. **Reproduce Consistently**
+2. **Reproduce Consistently** 󰄬
    - Can you trigger it reliably?
-   - What are the exact steps?
-   - Does it happen every time?
-   - If not reproducible → gather more data, don't guess
+   - If not reproducible → gather more data, don't guess.
 
-3. **Check Recent Changes**
-   - What changed that could cause this?
-   - Git diff, recent commits
-   - New dependencies, config changes
-   - Environmental differences
+3. **Check Recent Changes** 󰊢
+   - What changed that could cause this? Git diff, etc.
 
-4. **Gather Evidence in Multi-Component Systems**
-
-   **WHEN system has multiple components (CI → build → signing, API → service → database):**
-
-   **BEFORE proposing fixes, add diagnostic instrumentation:**
-   ```
-   For EACH component boundary:
-     - Log what data enters component
-     - Log what data exits component
-     - Verify environment/config propagation
-     - Check state at each layer
-
-   Run once to gather evidence showing WHERE it breaks
-   THEN analyze evidence to identify failing component
-   THEN investigate that specific component
-   ```
-
-   **Example (multi-layer system):**
-   ```bash
-   # Layer 1: Workflow
-   echo "=== Secrets available in workflow: ==="
-   echo "IDENTITY: ${IDENTITY:+SET}${IDENTITY:-UNSET}"
-
-   # Layer 2: Build script
-   echo "=== Env vars in build script: ==="
-   env | grep IDENTITY || echo "IDENTITY not in environment"
-
-   # Layer 3: Signing script
-   echo "=== Keychain state: ==="
-   security list-keychains
-   security find-identity -v
-
-   # Layer 4: Actual signing
-   codesign --sign "$IDENTITY" --verbose=4 "$APP"
-   ```
-
-   **This reveals:** Which layer fails (secrets → workflow ✓, workflow → build ✗)
+4. **Gather Evidence** 󰓟
+   - Log what data enters/exits components.
+   - Verify environment/config propagation.
 
 5. **Trace Data Flow**
 

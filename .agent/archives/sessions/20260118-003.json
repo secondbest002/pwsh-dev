@@ -1,0 +1,12 @@
+{
+  "session_id": "20260118-003",
+  "started_at": "2026-01-18T18:09:08.229669",
+  "model": "Claude Opus 4.5 Thinking",
+  "tier": "guided",
+  "status": "active",
+  "mcp_usage": [],
+  "confidence_scores": [],
+  "task_count": 0,
+  "notes": "",
+  "ended_at": null
+}

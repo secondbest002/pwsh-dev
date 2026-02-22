@@ -1,0 +1,11 @@
+{
+  "version": "1.0",
+  "defaultStrictness": "auto",
+  "modelOverrides": {
+    "gemini-flash": "ultra-strict",
+    "gemini-pro": "moderate-strict",
+    "claude-sonnet": "guided",
+    "claude-opus": "guided"
+  },
+  "sessionPreference": null
+}

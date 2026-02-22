@@ -1,16 +1,11 @@
-# CONTEXT TRANSFER: EXVS Demo & rhelp Integration
+# Context Transfer
 
-## Status
-The EXVS Demo System is fully operational and integrated with `rhelp`. 
+We left off after successfully upgrading `EmptyX.Downloader` 2.0 with Time-Range clipping and Live Stream handling specifically for YouTube.
+We also stabilized the highest-resolution YouTube pipeline, allowing 1080p+ videos to download natively by substituting the JavaScript runtime to Deno and dropping mobile client-spoofing constraints.
 
-## Key Wins
-1. **Show-EXVSDemo**: New cmdlet (alias `exvs`) showcasing all 15 EXVS components.
-2. **rhelp Integration**: Optimized help comments for the premium help renderer.
-3. **Engine Fix**: Patched `rich_help.py` to handle single-item collections correctly (fixed the `AttributeError: 'str' object has no attribute 'get'` crash).
-4. **Palette Fix**: Resolved the "empty table" issue in the color palette demo by using the unary comma operator (`,@`) to prevent array unrolling.
+## Warnings
+- Do not pass unparsed strings (e.g., "01:05:00") into `yt_dlp` native python options `opts["download_ranges"]`. We added `parse_duration` to `download_config.py` to handle this.
+- If you touch `EmptyX.Downloader` again, be cautious of `archive.db` interference during testing. Use `-Archive ""` to forcefully bypass history checks.
 
-## Next Steps
-- Pick up any user requests for new EXVS features or components.
-- Audit Coworker mode performance if requested.
-
-To start the next session, review the walkthrough: [walkthrough.md](file:///C:/Users/firda/.gemini/antigravity/brain/809f9c31-2e8f-4a06-b6b7-475a427e9152/walkthrough.md)
+## To Start Next Session
+Copy this file's context. Our next target could be testing TikTok or Instagram download integrity under the new `EmptyX.Downloader` schema.

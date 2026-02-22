@@ -91,3 +91,27 @@ Use this workflow to **chain multiple workflows** together for comprehensive res
 2.  **Run `/doc-coauthoring` (Skill)**:
     -   *Why*: Generates structured docs (Tutorials, References, Explanations).
     -   *Output*: `.md` files in `Docs/` or `.agent/lessons/`.
+
+---
+
+### 7. The "Speed Run" (Quick Answers)
+> **Goal**: Get immediate answers or quick script fixes.
+
+**Sequence**:
+1.  **Run `/fast`**:
+    -   *Why*: Disables overhead and cognitive checks.
+2.  **Run `/consult`**:
+    -   *Why*: Ask the question.
+    -   *Output*: Immediate answer, code snippet, or one-liner.
+
+---
+
+### 8. The "Deep Dive" (Complex Logic)
+> **Goal**: Solve a difficult engineering problem with full reasoning.
+
+**Sequence**:
+1.  **Run `/deep`**:
+    -   *Why*: Enforces sequential thinking and verification.
+2.  **Run `/architect`**:
+    -   *Why*: Plan the solution carefully.
+    -   *Output*: Robust Implementation Plan.

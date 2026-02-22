@@ -1,0 +1,12 @@
+{
+  "session_id": "20260111-001",
+  "started_at": "2026-01-11T19:08:06.507790",
+  "model": "gemini-2.5-pro",
+  "tier": "moderate-strict",
+  "status": "active",
+  "mcp_usage": [],
+  "confidence_scores": [],
+  "task_count": 0,
+  "notes": "",
+  "ended_at": null
+}

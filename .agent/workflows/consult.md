@@ -16,6 +16,9 @@ Use this workflow when the user wants to discuss concepts, get advice, or ask qu
 
 ### 1. Context Setting
 - Acknowledge the user's question or topic.
+- **Select Mode**:
+    - **`/fast`**: For quick syntax checks, one-liners, or simple explanations.
+    - **`/deep`**: For architectural questions, complex debugging, or "Best Practice" debates.
 - Switch mental mode to **Mentor/Consultant**.
 - Assess the user's current understanding of the topic.
 

@@ -1,0 +1,18 @@
+{
+  "session_id": "20260108-001",
+  "started_at": "2026-01-08T06:23:18.328414",
+  "model": "test-model",
+  "tier": "moderate-strict",
+  "status": "completed",
+  "mcp_usage": [
+    {
+      "tool": "sequential-thinking",
+      "timestamp": "2026-01-08T06:23:54.498924",
+      "thoughts": 10
+    }
+  ],
+  "confidence_scores": [],
+  "task_count": 0,
+  "notes": "",
+  "ended_at": "2026-01-08T06:28:55.018465"
+}

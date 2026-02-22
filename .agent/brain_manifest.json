@@ -266,10 +266,6 @@
       "id": "QUALITY-GATES"
     },
     {
-      "path": ".agent/protocols/governance/05-cognitive-standards.md",
-      "id": "05-cognitive-standards"
-    },
-    {
       "path": ".agent/protocols/governance/10-thought-protocols.md",
       "id": "10-thought-protocols"
     },
@@ -280,6 +276,10 @@
     {
       "path": ".agent/protocols/governance/30-quality-gates.md",
       "id": "30-quality-gates"
+    },
+    {
+      "path": ".agent/protocols/engineering/05-model-tiers.md",
+      "id": "05-model-tiers"
     },
     {
       "path": ".agent/protocols/engineering/10-powershell-standards.md",
@@ -327,6 +327,10 @@
     {
       "path": ".agent/skills/powershell-dev/SKILL.md",
       "id": "powershell-dev"
+    },
+    {
+      "path": ".agent/skills/polyglot-researcher/SKILL.md",
+      "id": "polyglot-researcher"
     },
     {
       "path": ".agent/skills/prompt-engineering/SKILL.md",
