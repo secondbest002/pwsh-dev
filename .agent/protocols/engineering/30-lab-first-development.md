@@ -3,18 +3,18 @@ priority: high
 description: Engineering Standard - Lab-First Development
 ---
 
-# Protocol 30: Lab-First Development 🧪
+# Protocol 30: Lab-First Development
 
 ## 1. Isolation
-- Never test complex logic changes directly on the production codebase.
-- Always create a `Tests/Lab/` reproduction script or a standalone Pester test.
+- Never test complex logic changes directly on production code.
+- Always create a `Tests/Lab/` reproduction script or Pester test.
 
 ## 2. The Loop
-1. **Reproduction**: Create a failing test case in the Lab.
-2. **Experimentation**: Implement the fix/feature in isolation.
-3. **Verification**: Confirm the fix works in the Lab.
-4. **Integration**: Move the proven logic into the core codebase.
+1. Reproduction: Create failing test case.
+2. Experimentation: Implement fix/feature in isolation.
+3. Verification: Confirm fix in Lab.
+4. Integration: Move proven logic into core codebase.
 
 ## 3. Cleanliness
-- Labs are temporary but their lessons are permanent.
-- Successful Lab results should be codified into `.agent/lessons`.
+- Labs are temporary; lessons extracted are permanent.
+- Document successful tests in `.agent/lessons`.

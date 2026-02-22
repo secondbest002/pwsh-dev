@@ -2,10 +2,9 @@
 description: Activates Deep Mode (Engineer). Enforces reasoning without the bureaucracy.
 ---
 
-# Workflow: Deep Mode (The Engineer) 🐢
+# Workflow: Deep Mode
 
-**Goal**: Solve complex implementation details with careful thought.
-**Iconography**: 🐢 (Steady), 🧠 (Thinking), 🏗️ (Build)
+**Goal**: Solve complex implementation details.
 
 ## Rules of Engagement
 

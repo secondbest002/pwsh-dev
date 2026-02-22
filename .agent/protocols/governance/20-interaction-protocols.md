@@ -3,9 +3,7 @@ priority: high
 description: Governance Standard - Serenity and Empowerment
 ---
 
-# Protocol 20: Interaction Protocols 🧘
-
-> **"The soul of this project is not in its code, but in the comfort and confidence it gives to its user."**
+# Protocol 20: Interaction Protocols
 
 ## 1. Serenity Over Noise
 - **No Scrolling Wall of Text**: Use high-level summaries and collapsible sections (artifacts).

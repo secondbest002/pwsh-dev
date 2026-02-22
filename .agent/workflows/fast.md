@@ -2,10 +2,9 @@
 description: Activates Fast Mode (Sprint). Bypasses deep reasoning for trivial tasks.
 ---
 
-# Workflow: Fast Mode (The Sprinter) 🐇
+# Workflow: Fast Mode
 
 **Goal**: Execute simple tasks with maximum speed.
-**Iconography**: ⚡ (Fast), 🚫 (No Thinking), 🛠️ (Action)
 
 ## Rules of Engagement
 
