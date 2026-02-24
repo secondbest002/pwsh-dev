@@ -1,0 +1,183 @@
+<#
+.SYNOPSIS
+    Automated Workspace Provisioner for the EmptyX Ecosystem.
+
+.DESCRIPTION
+    Based on Lesson 019 (The Provisioning Recipe), this script enforces
+    environment parity across devices. It automatically discovers and installs
+    the required CLI utilities via Scoop, robust PowerShell modules via
+    PSGallery, and python dependencies for modules like EmptyX.Downloader.
+
+.EXAMPLE
+    Start-WorkspaceBootstrap
+
+.NOTES
+    Author: EmptyX / Antigravity Agent
+    Date: 2026-02-23
+#>
+[CmdletBinding()]
+param (
+    [switch]$Force
+)
+
+# -----------------------------------------------------------------------------
+# Configuration
+# -----------------------------------------------------------------------------
+$ScoopApps = @(
+    'oh-my-posh'
+    'zoxide'
+    'bat'
+    'glow'
+    'fzf'
+    'fnm'
+    'ffmpeg'
+    'python'
+)
+
+$PSModules = @(
+    @{ Name = 'PSReadLine'; AllowPrerelease = $false; Force = $true }
+    @{ Name = 'Terminal-Icons'; AllowPrerelease = $false; Force = $true }
+)
+
+$WorkspacePath = "$HOME\Documents\PowerShell"
+
+# Try to use EXVS Theme output, fallback to standard Write-Host
+$HasEXVS = [bool](Get-Command Write-SereneLog -ErrorAction SilentlyContinue)
+function Out-Log {
+    param([string]$Message, [string]$Style = 'Info')
+    if ($HasEXVS) {
+        Write-SereneLog -Message $Message -Style $Style
+    }
+    else {
+        $color = switch ($Style) {
+            'Info' { 'Cyan' }
+            'Success' { 'Green' }
+            'Warning' { 'Yellow' }
+            'Error' { 'Red' }
+            default { 'White' }
+        }
+        Write-Host "[$Style] $Message" -ForegroundColor $color
+    }
+}
+
+# -----------------------------------------------------------------------------
+# Phase 1: Scoop Environment
+# -----------------------------------------------------------------------------
+Out-Log "Step 1/3: Verifying Scoop Packages..." 'Info'
+
+if (-not (Get-Command scoop -ErrorAction SilentlyContinue)) {
+    Out-Log "Scoop package manager is required but not installed." 'Error'
+    Out-Log "Install via: Invoke-RestMethod -Uri https://get.scoop.sh | Invoke-Expression" 'Info'
+    throw "Missing Pre-requisite: Scoop"
+}
+
+foreach ($app in $ScoopApps) {
+    if (Get-Command $app -ErrorAction SilentlyContinue) {
+        Out-Log "--> ✓ $app is already installed." 'Success'
+    }
+    else {
+        Out-Log "--> Installing $app via Scoop..." 'Warning'
+        try {
+            scoop install $app | Out-Null
+            Out-Log "--> ✓ $app successfully installed." 'Success'
+        }
+        catch {
+            Out-Log "--> ✗ Failed to install $app. $_" 'Error'
+        }
+    }
+}
+
+# -----------------------------------------------------------------------------
+# Phase 2: PowerShell Modules
+# -----------------------------------------------------------------------------
+Out-Log "`nStep 2/3: Verifying PowerShell Modules..." 'Info'
+
+foreach ($mod in $PSModules) {
+    # Check if the module is loaded or exists in the PSModulePath with a valid format.ps1xml
+    $isHealthy = $false
+    $installed = Get-Module -Name $mod.Name -ListAvailable | Select-Object -First 1
+    
+    if (-not $installed) {
+        Out-Log "--> Installing $($mod.Name)..." 'Warning'
+    }
+    else {
+        # Rudimentary corruption check (Missing format file)
+        $psd1Path = $installed.Path
+        $isCorrupt = $false
+        if ($psd1Path) {
+            $manifest = Import-PowerShellDataFile -Path $psd1Path -ErrorAction SilentlyContinue
+            if ($manifest -and $manifest.FormatsToProcess) {
+                foreach ($fmt in $manifest.FormatsToProcess) {
+                    $fmtPath = Join-Path (Split-Path $psd1Path) $fmt
+                    if (-not (Test-Path $fmtPath)) {
+                        $isCorrupt = $true
+                        break
+                    }
+                }
+            }
+        }
+        
+        if ($isCorrupt -or $Force) {
+            Out-Log "--> Module $($mod.Name) appears corrupted or -Force is specified. Reinstalling..." 'Warning'
+        }
+        else {
+            Out-Log "--> ✓ $($mod.Name) v$($installed.Version) is installed and appears healthy." 'Success'
+            $isHealthy = $true
+        }
+    }
+
+    if (-not $isHealthy) {
+        try {
+            if ($mod.AllowPrerelease) {
+                Install-Module -Name $mod.Name -Force -AllowPrerelease -ErrorAction Stop
+            }
+            else {
+                Install-Module -Name $mod.Name -Force -ErrorAction Stop
+            }
+            Out-Log "--> ✓ $($mod.Name) successfully installed." 'Success'
+        }
+        catch {
+            Out-Log "--> ✗ Failed to install $($mod.Name). $_" 'Error'
+        }
+    }
+}
+
+# -----------------------------------------------------------------------------
+# Phase 3: Python Dependencies
+# -----------------------------------------------------------------------------
+Out-Log "`nStep 3/3: Verifying Python Dependencies..." 'Info'
+
+if (Get-Command python -ErrorAction SilentlyContinue) {
+    # Discover all requirements.txt inside the workspace
+    $ReqFiles = Get-ChildItem -Path "$WorkspacePath\Modules" -Filter 'requirements.txt' -Recurse -File
+
+    if ($ReqFiles.Count -gt 0) {
+        Out-Log "--> Found $($ReqFiles.Count) requirements.txt files to process." 'Info'
+        foreach ($req in $ReqFiles) {
+            Out-Log "--> Syncing $(Split-Path $req.Directory -Leaf)\requirements.txt ..." 'Warning'
+            try {
+                $null = & python -m pip install -q -U -r $req.FullName 2>&1
+                if ($LASTEXITCODE -eq 0) {
+                    Out-Log "    ✓ Requirements satisfied." 'Success'
+                }
+                else {
+                    Out-Log "    ✗ Pip reported an issue. Run manually to check." 'Warning'
+                }
+            }
+            catch {
+                Out-Log "    ✗ Execution failed: $_" 'Error'
+            }
+        }
+    }
+    else {
+        Out-Log "--> No requirements.txt files found in Modules." 'Info'
+    }
+}
+else {
+    Out-Log "--> ✗ Python not found! Skipping Python dependencies." 'Warning'
+}
+
+# -----------------------------------------------------------------------------
+# Finalization
+# -----------------------------------------------------------------------------
+Out-Log "`n✅ Workspace Provisioning Complete." 'Success'
