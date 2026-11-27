@@ -1,136 +1,268 @@
 ﻿# ╔══════════════════════════════════════════════════════════════════════════════╗
-# ║  EmptyX.Downloader :: Specialist Media Acquisition System v1.0               ║
-# ║  Enterprise-grade downloaders with history, smart sorting, and deduplication ║
+# ║  EmptyX.Downloader :: Specialist Media Acquisition System v2.1.0             ║
+# ║  Instagram, MissAV, & LeakGallery with history, sorting, and deduplication   ║
 # ╚══════════════════════════════════════════════════════════════════════════════╝
 
-# ─────────────────────────────────────────────────────────────────────────────
-# [1] DEPENDENCY CHECK
-# ─────────────────────────────────────────────────────────────────────────────
-$RequiredModules = @('EmptyX.Core')
-foreach ($Module in $RequiredModules) {
-    if (-not (Get-Module -ListAvailable $Module)) {
-        Write-Warning "[Downloader] Required module '$Module' not found. Some features may be limited."
+# Lightweight fallbacks avoid 7s+ EmptyX.Core/Theme imports and PSModulePath scans.
+# InvokeProvider.Item.Exists avoids auto-loading Microsoft.PowerShell.Management at startup.
+if (-not $ExecutionContext.InvokeProvider.Item.Exists('Function:\Write-SereneLog')) {
+    function Write-SereneLog {
+        <#
+        .SYNOPSIS
+            Lightweight fallback logger when EmptyX.Theme is not loaded in session.
+        #>
+        param(
+            [string]$Message,
+            [string]$Style = 'Info',
+            [string]$Icon = ''
+        )
+        $Prefix = if ($Icon) { "$Icon " } else { '' }
+        if ($Style -eq 'Warning') { Write-Warning "$Prefix$Message" }
+        elseif ($Style -eq 'Error') { Write-Warning "$Prefix[Error] $Message" }
+        else { Write-Verbose "$Prefix$Message" }
+    }
+}
+
+$HadEXEvent = $ExecutionContext.InvokeProvider.Item.Exists('Function:\Publish-EXEvent')
+if (-not $HadEXEvent) {
+    function Publish-EXEvent {
+        <#
+        .SYNOPSIS
+            Lightweight no-op event emitter when EmptyX.Core is not loaded in session.
+        #>
+        param(
+            [string]$EventName,
+            [hashtable]$Data
+        )
+        $null = $EventName
+        $null = $Data
+    }
+}
+
+$Script:DLModuleRoot = $PSScriptRoot
+$Script:DLHelpersPath = "$PSScriptRoot\Helpers"
+$Script:DLInitialized = $false
+$Script:DLPythonPath = $null
+$Script:DLConfig = $null
+$Script:DLConfigPath = $null
+$Script:DLHistory = [System.Collections.Generic.List[PSCustomObject]]::new()
+$Script:DLHistoryIndex = @{}
+$Script:DLHistoryLoaded = $false
+$Script:DLHistoryLastWriteUtc = $null
+$Script:DLHistoryLastLength = $null
+$Script:DLHistoryLoadedPath = $null
+$Script:ToolCache = @{}
+$Script:DLLoadedFiles = @{}
+$Script:DLRealBlocks = @{}
+
+function Import-DLLazyFile {
+    param([string]$RelPath)
+
+    if ($Script:DLLoadedFiles.ContainsKey($RelPath)) {
+        return
+    }
+
+    $Fns = $Script:DLFileFunctions[$RelPath]
+    $MockOverrides = @{}
+    if ($Fns) {
+        foreach ($FnName in $Fns) {
+            $FnPath = "Function:\$FnName"
+            if ($ExecutionContext.InvokeProvider.Item.Exists($FnPath)) {
+                $ItemInfo = $ExecutionContext.InvokeProvider.Item.Get($FnPath)[0]
+                if ($ItemInfo -and $ItemInfo.ScriptBlock -and ($ItemInfo.ScriptBlock.ToString() -notmatch 'Resolve-DLLazyFunction')) {
+                    $MockOverrides[$FnName] = $ItemInfo.ScriptBlock
+                }
+            }
+        }
+    }
+
+    $PrevCfgPath = $Script:DLConfigPath
+    $PrevCfg = $Script:DLConfig
+    $PrevEngines = $Script:DLEngines
+
+    . "$Script:DLModuleRoot\$RelPath"
+
+    if ($RelPath -eq 'Private\Core\Config.ps1') {
+        if ($null -ne $PrevCfgPath) { $Script:DLConfigPath = $PrevCfgPath }
+        if ($null -ne $PrevCfg) { $Script:DLConfig = $PrevCfg }
+    }
+    elseif ($RelPath -eq 'Private\Core\Registry.ps1') {
+        if ($PrevEngines -and $PrevEngines.Count -gt 0) {
+            $Script:DLEngines = $PrevEngines
+        }
+    }
+
+    if ($Fns) {
+        foreach ($FnName in $Fns) {
+            $FnPath = "Function:\$FnName"
+            if ($ExecutionContext.InvokeProvider.Item.Exists($FnPath)) {
+                $RealSb = $ExecutionContext.InvokeProvider.Item.Get($FnPath)[0].ScriptBlock
+                $Script:DLRealBlocks[$FnName] = $RealSb
+                $TargetSb = if ($MockOverrides.ContainsKey($FnName)) { $MockOverrides[$FnName] } else { $RealSb }
+                $null = $ExecutionContext.InvokeProvider.Item.Set("Function:\script:$FnName", $TargetSb)
+            }
+        }
+    }
+
+    $Script:DLLoadedFiles[$RelPath] = $true
+}
+
+function Resolve-DLLazyFunction {
+    param(
+        [string]$Name,
+        [string]$RelPath
+    )
+
+    if (-not $Script:DLRealBlocks.ContainsKey($Name)) {
+        Import-DLLazyFile -RelPath $RelPath
     }
     else {
-        Import-Module $Module -ErrorAction SilentlyContinue
+        # Re-bind real function in module scope if Pester restored our stub after an earlier Mock teardown
+        $null = $ExecutionContext.InvokeProvider.Item.Set("Function:\script:$Name", $Script:DLRealBlocks[$Name])
+    }
+
+    return $Script:DLRealBlocks[$Name]
+}
+$Script:DLFileFunctions = @{
+    'Private\Core\Config.ps1' = @('Get-DLConfigPath', 'Save-DLConfigInternal', 'Restore-DLConfigInternal', 'Initialize-DLConfig', 'Get-DLConfig', 'Set-DLConfig')
+    'Private\Core\DLToolResolver.ps1' = @('Resolve-DLTool', 'Get-ToolVersion', 'Invoke-DLTool', 'Clear-DLToolCache', 'Test-DLToolInstalled')
+    'Private\Core\PythonEnv.ps1' = @('Initialize-DLPython', 'Invoke-DLPython')
+    'Private\Core\History.ps1' = @('Get-DLHistoryPath', 'Get-DLHistoryRecordKey', 'Update-DLHistoryDiskStamp', 'Save-DLHistoryInternal', 'Restore-DLHistoryInternal', 'Build-DLHistoryIndex', 'Sync-DLHistory', 'Initialize-DLHistory', 'Test-DLHistoryExists', 'Add-DLHistoryRecord', 'Get-DLHistory', 'Clear-DLHistory', 'Remove-DLHistoryItem')
+    'Private\Core\Registry.ps1' = @('Register-DLEngine', 'Unregister-DLEngine', 'Get-DLEngines', 'Get-DLEngine', 'Test-DLUrlSupported', 'Invoke-DLEngine')
+    'Private\Core\Safety.ps1' = @('Get-SafetyPath', 'Save-SafetyState', 'Restore-SafetyState', 'Get-SafetyStatus', 'New-SafetyStrike', 'Reset-SafetyStatus')
+    'Private\Core\ProgressMonitor.ps1' = @('Start-DLProgressMonitor', 'Stop-DLProgressMonitor', 'Get-DLProgressData', 'Test-DLProgressMonitorRunning')
+    'Private\Engines\Instagram\IGHarvest.ps1' = @('Get-IGDownloadedAccountSet', 'Test-IGFzfAvailable', 'Invoke-IGFzfSelection', 'Get-IGFollowings', 'Get-IGHarvest')
+    'Private\Engines\Instagram\IGSorter.ps1' = @('Move-IGDownload', 'Get-IGSortReport')
+    'Private\Engines\JAV\JAVHarvest.ps1' = @('Invoke-MissAVDownload', 'Invoke-MissAVSearch')
+    'Private\Engines\LeakGallery\LeakGalleryHarvest.ps1' = @('Invoke-LeakGalleryDownload')
+    'Public\Find-MissAV.ps1' = @('Find-MissAV')
+    'Public\Get-IGAuth.ps1' = @('Get-DLModuleRootPath', 'Split-IGBrowserSpec', 'Get-IGChromiumGuidanceText', 'Get-GalleryDLBinaryVersion', 'Get-GalleryDLToolStatus', 'Resolve-IGEffectiveAuth', 'Get-IGAuth')
+    'Public\Get-Instagram.ps1' = @('New-IGPassThruResult', 'Resolve-IGBrowserSpec', 'Get-Instagram')
+    'Public\Get-LeakGallery.ps1' = @('Get-LeakGallery')
+    'Public\Get-MissAV.ps1' = @('Get-MissAV')
+    'Public\Get-MissAVClipboard.ps1' = @('Get-MissAVClipboard')
+    'Public\Set-IGAuth.ps1' = @('Set-IGAuth')
+    'Public\Start-MissAV.ps1' = @('Start-MissAV')
+    'Public\Sync-Instagram.ps1' = @('Sync-Instagram')
+    'Public\Test-IGAuth.ps1' = @('Protect-IGAuthLogText', 'Invoke-IGAuthOnlineCheck', 'Test-IGAuth')
+    'Public\Update-DLTools.ps1' = @('Get-VenvPackageVersions', 'Get-DLRequirementsHashInfo', 'Update-DLTools')
+}
+function Get-DLConfig{[CmdletBinding()]param( [Parameter(Position = 0)] [ValidateSet( "DefaultPath", "InstagramPath", "InstagramArchivePath", "InstagramCookiePath", "InstagramBrowser", "LastRegisteredIGUser", "HistoryPath", "MaxHistoryAge", "EnableHistory", "SortPattern", "CustomPattern", "RequestDelay", "BatchSize", "BatchSleep", "MaxConcurrent", "RetryCount", "RetryDelay", "JAVStoragePath", "JAVPreferredQuality", "JAVThreads", "LeakGalleryPath" )] [string]$Key )& (Resolve-DLLazyFunction -Name 'Get-DLConfig' -RelPath 'Private\Core\Config.ps1') @PSBoundParameters}
+function Set-DLConfig{[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')][CmdletBinding()]param( [Parameter(ParameterSetName = "Single", Position = 0)] [ValidateSet( "DefaultPath", "InstagramPath", "InstagramArchivePath", "InstagramCookiePath", "InstagramBrowser", "LastRegisteredIGUser", "HistoryPath", "MaxHistoryAge", "EnableHistory", "SortPattern", "CustomPattern", "RequestDelay", "BatchSize", "BatchSleep", "MaxConcurrent", "RetryCount", "RetryDelay", "JAVStoragePath", "JAVPreferredQuality", "JAVThreads", "LeakGalleryPath" )] [string]$Key, [Parameter(ParameterSetName = "Single", Position = 1)] $Value, [Parameter(ParameterSetName = "Bulk")] [hashtable]$Config )& (Resolve-DLLazyFunction -Name 'Set-DLConfig' -RelPath 'Private\Core\Config.ps1') @PSBoundParameters}
+function Resolve-DLTool{[CmdletBinding()]param( [Parameter(Mandatory)] [ValidateSet("yt-dlp", "gallery-dl", "aria2c", "ffmpeg", "deno", "n-m3u8dl-re")] [string]$Name, [switch]$NoCache )& (Resolve-DLLazyFunction -Name 'Resolve-DLTool' -RelPath 'Private\Core\DLToolResolver.ps1') @PSBoundParameters}
+function Get-ToolVersion{param( [string]$Path, [string]$Name )& (Resolve-DLLazyFunction -Name 'Get-ToolVersion' -RelPath 'Private\Core\DLToolResolver.ps1') @PSBoundParameters}
+function Invoke-DLTool{[CmdletBinding()]param( [Parameter(Mandatory)] [ValidateSet("yt-dlp", "gallery-dl", "aria2c", "ffmpeg", "deno", "n-m3u8dl-re")] [string]$Name, [string[]]$Arguments )& (Resolve-DLLazyFunction -Name 'Invoke-DLTool' -RelPath 'Private\Core\DLToolResolver.ps1') @PSBoundParameters}
+function Clear-DLToolCache{[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')]param()& (Resolve-DLLazyFunction -Name 'Clear-DLToolCache' -RelPath 'Private\Core\DLToolResolver.ps1') @PSBoundParameters}
+function Test-DLToolInstalled{param( [Parameter(Mandatory)] [ValidateSet("yt-dlp", "gallery-dl", "aria2c", "ffmpeg", "deno", "n-m3u8dl-re")] [string]$Name )& (Resolve-DLLazyFunction -Name 'Test-DLToolInstalled' -RelPath 'Private\Core\DLToolResolver.ps1') @PSBoundParameters}
+function Initialize-DLPython{[CmdletBinding()]param( [switch]$Force, [switch]$Upgrade )& (Resolve-DLLazyFunction -Name 'Initialize-DLPython' -RelPath 'Private\Core\PythonEnv.ps1') @PSBoundParameters}
+function Invoke-DLPython{[CmdletBinding()]param( [Parameter(Mandatory)] [string[]]$ArgumentList )& (Resolve-DLLazyFunction -Name 'Invoke-DLPython' -RelPath 'Private\Core\PythonEnv.ps1') @PSBoundParameters}
+function Test-DLHistoryExists{[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '')][CmdletBinding()]param( [Parameter(Mandatory)] [string]$Platform, [Parameter(Mandatory)] [string]$VideoId )& (Resolve-DLLazyFunction -Name 'Test-DLHistoryExists' -RelPath 'Private\Core\History.ps1') @PSBoundParameters}
+function Add-DLHistoryRecord{[CmdletBinding()]param( [Parameter(Mandatory)] [string]$Platform, [Parameter(Mandatory)] [string]$VideoId, [Parameter(Mandatory)] [string]$Url, [Parameter(Mandatory)] [string]$Title, [Parameter(Mandatory)] [string]$FilePath, [hashtable]$Metadata = @{} )& (Resolve-DLLazyFunction -Name 'Add-DLHistoryRecord' -RelPath 'Private\Core\History.ps1') @PSBoundParameters}
+function Get-DLHistory{[CmdletBinding()][Alias("dlh")]param( [ValidateSet("Instagram", "MissAV", "LeakGallery")] [string]$Platform, [string]$Search, [int]$Last, [datetime]$Since )& (Resolve-DLLazyFunction -Name 'Get-DLHistory' -RelPath 'Private\Core\History.ps1') @PSBoundParameters}
+function Clear-DLHistory{[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '')][CmdletBinding(SupportsShouldProcess)]param( [ValidateSet("Instagram", "MissAV", "LeakGallery")] [string]$Platform, [datetime]$Before, [switch]$Force )& (Resolve-DLLazyFunction -Name 'Clear-DLHistory' -RelPath 'Private\Core\History.ps1') @PSBoundParameters}
+function Remove-DLHistoryItem{[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')][CmdletBinding()]param( [Parameter(ParameterSetName = "ById")] [string]$Id, [Parameter(ParameterSetName = "ByVideo", Mandatory)] [string]$Platform, [Parameter(ParameterSetName = "ByVideo", Mandatory)] [string]$VideoId )& (Resolve-DLLazyFunction -Name 'Remove-DLHistoryItem' -RelPath 'Private\Core\History.ps1') @PSBoundParameters}
+function Register-DLEngine{[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')][CmdletBinding()]param( [Parameter(Mandatory)] [string]$Name, [Parameter(Mandatory)] [string[]]$Domains, [string]$Description = "", [hashtable]$Capabilities = @{}, [Parameter(Mandatory)] $Handler )& (Resolve-DLLazyFunction -Name 'Register-DLEngine' -RelPath 'Private\Core\Registry.ps1') @PSBoundParameters}
+function Unregister-DLEngine{[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')][CmdletBinding()]param( [Parameter(Mandatory)] [string]$Name )& (Resolve-DLLazyFunction -Name 'Unregister-DLEngine' -RelPath 'Private\Core\Registry.ps1') @PSBoundParameters}
+function Get-DLEngines{[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '')][CmdletBinding()]param()& (Resolve-DLLazyFunction -Name 'Get-DLEngines' -RelPath 'Private\Core\Registry.ps1') @PSBoundParameters}
+function Get-DLEngine{[CmdletBinding()]param( [Parameter(ParameterSetName = "ByUrl", Position = 0)] [string]$Url, [Parameter(ParameterSetName = "ByName")] [string]$Name )& (Resolve-DLLazyFunction -Name 'Get-DLEngine' -RelPath 'Private\Core\Registry.ps1') @PSBoundParameters}
+function Test-DLUrlSupported{[CmdletBinding()]param( [Parameter(Mandatory, Position = 0)] [string]$Url )& (Resolve-DLLazyFunction -Name 'Test-DLUrlSupported' -RelPath 'Private\Core\Registry.ps1') @PSBoundParameters}
+function Invoke-DLEngine{[CmdletBinding()]param( [Parameter(Mandatory, Position = 0)] [string]$Url, [hashtable]$Options = @{} )& (Resolve-DLLazyFunction -Name 'Invoke-DLEngine' -RelPath 'Private\Core\Registry.ps1') @PSBoundParameters}
+function Get-SafetyPath{param()& (Resolve-DLLazyFunction -Name 'Get-SafetyPath' -RelPath 'Private\Core\Safety.ps1') @PSBoundParameters}
+function Get-SafetyStatus{[CmdletBinding()]param( [Parameter(Mandatory, Position = 0)] [ValidateSet("Instagram", "MissAV", "LeakGallery")] [string]$Platform )& (Resolve-DLLazyFunction -Name 'Get-SafetyStatus' -RelPath 'Private\Core\Safety.ps1') @PSBoundParameters}
+function New-SafetyStrike{[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '')][CmdletBinding(SupportsShouldProcess = $true)]param( [Parameter(Mandatory, Position = 0)] [ValidateSet("Instagram", "MissAV", "LeakGallery")] [string]$Platform, [Parameter(Mandatory)] [ValidateSet("SoftBan", "HardBan", "VelocityLimit")] [string]$Type, [string]$Reason = "Automated detection" )& (Resolve-DLLazyFunction -Name 'New-SafetyStrike' -RelPath 'Private\Core\Safety.ps1') @PSBoundParameters}
+function Reset-SafetyStatus{[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '')][CmdletBinding(SupportsShouldProcess = $true)]param( [Parameter(Mandatory, Position = 0)] [ValidateSet("Instagram", "MissAV", "LeakGallery")] [string]$Platform )& (Resolve-DLLazyFunction -Name 'Reset-SafetyStatus' -RelPath 'Private\Core\Safety.ps1') @PSBoundParameters}
+function Start-DLProgressMonitor{[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')][CmdletBinding()][OutputType([System.Management.Automation.Job])]param( [Parameter(Mandatory)] [ValidateScript({ Test-Path $_ -PathType Container })] [string]$OutputPath, [Parameter()] [ValidateRange(1, 60)] [int]$UpdateIntervalSeconds = 2, [Parameter()] [int]$EstimatedTotal = 0 )& (Resolve-DLLazyFunction -Name 'Start-DLProgressMonitor' -RelPath 'Private\Core\ProgressMonitor.ps1') @PSBoundParameters}
+function Stop-DLProgressMonitor{[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')][CmdletBinding()]param( [Parameter(Mandatory)] [AllowNull()] [System.Management.Automation.Job]$Job )& (Resolve-DLLazyFunction -Name 'Stop-DLProgressMonitor' -RelPath 'Private\Core\ProgressMonitor.ps1') @PSBoundParameters}
+function Get-DLProgressData{[CmdletBinding()][OutputType([PSCustomObject])]param( [Parameter(Mandatory)] [AllowNull()] [System.Management.Automation.Job]$Job, [Parameter()] [switch]$Keep )& (Resolve-DLLazyFunction -Name 'Get-DLProgressData' -RelPath 'Private\Core\ProgressMonitor.ps1') @PSBoundParameters}
+function Test-DLProgressMonitorRunning{[CmdletBinding()][OutputType([bool])]param( [Parameter(Mandatory)] [AllowNull()] [System.Management.Automation.Job]$Job )& (Resolve-DLLazyFunction -Name 'Test-DLProgressMonitorRunning' -RelPath 'Private\Core\ProgressMonitor.ps1') @PSBoundParameters}
+function Get-IGDownloadedAccountSet{[CmdletBinding()]param([object[]]$Records)& (Resolve-DLLazyFunction -Name 'Get-IGDownloadedAccountSet' -RelPath 'Private\Engines\Instagram\IGHarvest.ps1') @PSBoundParameters}
+function Test-IGFzfAvailable{param()& (Resolve-DLLazyFunction -Name 'Test-IGFzfAvailable' -RelPath 'Private\Engines\Instagram\IGHarvest.ps1') @PSBoundParameters}
+function Invoke-IGFzfSelection{param([string[]]$Accounts)& (Resolve-DLLazyFunction -Name 'Invoke-IGFzfSelection' -RelPath 'Private\Engines\Instagram\IGHarvest.ps1') @PSBoundParameters}
+function Get-IGFollowings{[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '')][CmdletBinding()]param( [Parameter(Mandatory, Position = 0)] [string]$Username, [switch]$Refresh, [int]$Limit = 0 )& (Resolve-DLLazyFunction -Name 'Get-IGFollowings' -RelPath 'Private\Engines\Instagram\IGHarvest.ps1') @PSBoundParameters}
+function Get-IGHarvest{[CmdletBinding()][Alias("ig-harvest", "igh")]param( [Parameter(Mandatory = $false, Position = 0)] [string]$SourceAccount, [switch]$Manual, [string[]]$UserList, [switch]$Refresh, [switch]$SkipDownloaded, [int]$Cooldown = 30, [int]$Limit = 0 )& (Resolve-DLLazyFunction -Name 'Get-IGHarvest' -RelPath 'Private\Engines\Instagram\IGHarvest.ps1') @PSBoundParameters}
+function Move-IGDownload{[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '')][CmdletBinding(SupportsShouldProcess)][Alias("Sort-IGDownload")]param( [Parameter(Mandatory)] [ValidateScript({ Test-Path $_ -PathType Container })] [string]$Path )& (Resolve-DLLazyFunction -Name 'Move-IGDownload' -RelPath 'Private\Engines\Instagram\IGSorter.ps1') @PSBoundParameters}
+function Invoke-MissAVDownload{[CmdletBinding()]param( [Parameter(Mandatory)] [string]$Target, [string]$Output, [ValidateSet("best", "1080p", "720p", "480p")] [string]$Resolution = "best", [int]$Threads = 16, [switch]$Metadata, [switch]$Info, [switch]$SkipExisting, [switch]$Force, [switch]$FolderByActress, [switch]$Open, [switch]$Play, [string]$ToolPath, [string]$Proxy, [string]$DoHUrl = "https://cloudflare-dns.com/dns-query" )& (Resolve-DLLazyFunction -Name 'Invoke-MissAVDownload' -RelPath 'Private\Engines\JAV\JAVHarvest.ps1') @PSBoundParameters}
+function Invoke-MissAVSearch{[CmdletBinding()]param( [Parameter(Mandatory, Position = 0)] [string]$Query, [string]$DoHUrl = "https://cloudflare-dns.com/dns-query", [string]$Proxy )& (Resolve-DLLazyFunction -Name 'Invoke-MissAVSearch' -RelPath 'Private\Engines\JAV\JAVHarvest.ps1') @PSBoundParameters}
+function Invoke-LeakGalleryDownload{[CmdletBinding()]param( [Parameter(Mandatory)] [string]$Target, [string]$Output, [ValidateSet("All", "Photos", "Videos")] [string]$Type = "All", [ValidateSet("MostRecent", "MostViewed", "MostLiked")] [string]$Sort = "MostRecent", [int]$MaxPages = 5, [int]$Threads = 4, [string]$Proxy, [string]$DoHUrl = "https://cloudflare-dns.com/dns-query", [switch]$Metadata, [switch]$Info, [switch]$Force )& (Resolve-DLLazyFunction -Name 'Invoke-LeakGalleryDownload' -RelPath 'Private\Engines\LeakGallery\LeakGalleryHarvest.ps1') @PSBoundParameters}
+function Find-MissAV{[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '')][CmdletBinding()][Alias("missav-search")]param( [Parameter(Mandatory, Position = 0, ValueFromPipeline)] [string]$Query, [string]$Output, [ValidateSet("best", "1080p", "720p", "480p")] [string]$Resolution = "best", [switch]$Metadata, [switch]$FolderByActress, [switch]$Open, [switch]$Play )begin{$null=Resolve-DLLazyFunction -Name 'Find-MissAV' -RelPath 'Public\Find-MissAV.ps1';$__sp={& Find-MissAV @PSBoundParameters}.GetSteppablePipeline($MyInvocation.CommandOrigin);$__sp.Begin($PSCmdlet)}process{$__sp.Process($_)}end{$__sp.End()}}
+function Get-DLModuleRootPath{[CmdletBinding()][OutputType([string])]param()& (Resolve-DLLazyFunction -Name 'Get-DLModuleRootPath' -RelPath 'Public\Get-IGAuth.ps1') @PSBoundParameters}
+function Split-IGBrowserSpec{[CmdletBinding()]param([string]$BrowserSpec)& (Resolve-DLLazyFunction -Name 'Split-IGBrowserSpec' -RelPath 'Public\Get-IGAuth.ps1') @PSBoundParameters}
+function Get-IGChromiumGuidanceText{[CmdletBinding()][OutputType([string])]param([string]$BrowserName = "chromium")& (Resolve-DLLazyFunction -Name 'Get-IGChromiumGuidanceText' -RelPath 'Public\Get-IGAuth.ps1') @PSBoundParameters}
+function Get-GalleryDLBinaryVersion{[CmdletBinding()]param([Parameter(Mandatory)][string]$BinaryPath)& (Resolve-DLLazyFunction -Name 'Get-GalleryDLBinaryVersion' -RelPath 'Public\Get-IGAuth.ps1') @PSBoundParameters}
+function Get-GalleryDLToolStatus{[CmdletBinding()]param()& (Resolve-DLLazyFunction -Name 'Get-GalleryDLToolStatus' -RelPath 'Public\Get-IGAuth.ps1') @PSBoundParameters}
+function Resolve-IGEffectiveAuth{[CmdletBinding()]param( [string]$Cookies, [string]$BrowserCookies, [string]$BrowserProfile )& (Resolve-DLLazyFunction -Name 'Resolve-IGEffectiveAuth' -RelPath 'Public\Get-IGAuth.ps1') @PSBoundParameters}
+function Get-IGAuth{[CmdletBinding()][Alias("ig-status")]param()& (Resolve-DLLazyFunction -Name 'Get-IGAuth' -RelPath 'Public\Get-IGAuth.ps1') @PSBoundParameters}
+function New-IGPassThruResult{[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')][CmdletBinding()]param( [string[]]$Targets = @(), [bool]$Success = $false, [int]$ExitCode = 0, [string]$ErrorCategory = "OK", [int]$Downloaded = 0, [int]$Skipped = 0, [int]$Simulated = 0, [object[]]$Results = @(), [string]$Output = $null, [string]$Archive = $null )& (Resolve-DLLazyFunction -Name 'New-IGPassThruResult' -RelPath 'Public\Get-Instagram.ps1') @PSBoundParameters}
+function Resolve-IGBrowserSpec{[CmdletBinding()][OutputType([string])]param( [string]$BrowserSpec, [string]$BrowserProfile )& (Resolve-DLLazyFunction -Name 'Resolve-IGBrowserSpec' -RelPath 'Public\Get-Instagram.ps1') @PSBoundParameters}
+function Get-Instagram{[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '')][CmdletBinding(DefaultParameterSetName = "Direct")][Alias("ig", "ig-archive")]param( [Parameter(ParameterSetName = "Direct", Position = 0, ValueFromPipeline = $true)] [string[]]$Target, [Parameter(ParameterSetName = "Batch")] [string]$BatchFile, [switch]$All, [switch]$Posts, [switch]$Reels, [switch]$Stories, [switch]$Highlights, [switch]$Tagged, [string]$Output, [string]$Archive, [string]$Cookies, [string]$BrowserCookies, [string]$BrowserProfile, [switch]$SmartUpdate, [int]$AbortAfter = 5, [int]$MaxItems, [switch]$DryRun, [switch]$Metadata, [switch]$FastMode, [double]$Delay = 3.0, [switch]$NoSort, [switch]$EmergencyMode, [switch]$Force, [switch]$PassThru )begin{$null=Resolve-DLLazyFunction -Name 'Get-Instagram' -RelPath 'Public\Get-Instagram.ps1';$__sp={& Get-Instagram @PSBoundParameters}.GetSteppablePipeline($MyInvocation.CommandOrigin);$__sp.Begin($PSCmdlet)}process{$__sp.Process($_)}end{$__sp.End()}}
+function Get-LeakGallery{[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '')][CmdletBinding(DefaultParameterSetName = "Direct")][Alias("leakgallery", "lg")]param( [Parameter(Mandatory, Position = 0, ValueFromPipeline = $true, ParameterSetName = "Direct")] [string[]]$Target, [Parameter(Mandatory, ParameterSetName = "Batch")] [ValidateScript({ Test-Path $_ -PathType Leaf })] [string]$BatchFile, [string]$Output, [ValidateSet("All", "Photos", "Videos")] [string]$Type = "All", [ValidateSet("MostRecent", "MostViewed", "MostLiked")] [string]$Sort = "MostRecent", [int]$MaxPages = 5, [int]$Threads = 4, [string]$Proxy, [string]$DoHUrl = "https://cloudflare-dns.com/dns-query", [switch]$Metadata, [Alias("Preview")] [switch]$Info, [switch]$Force, [switch]$PassThru )begin{$null=Resolve-DLLazyFunction -Name 'Get-LeakGallery' -RelPath 'Public\Get-LeakGallery.ps1';$__sp={& Get-LeakGallery @PSBoundParameters}.GetSteppablePipeline($MyInvocation.CommandOrigin);$__sp.Begin($PSCmdlet)}process{$__sp.Process($_)}end{$__sp.End()}}
+function Get-MissAV{[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '')][CmdletBinding(DefaultParameterSetName = "Direct")][Alias("missav")]param( [Parameter(Mandatory, Position = 0, ValueFromPipeline, ParameterSetName = "Direct")] [string[]]$Target, [Parameter(Mandatory, ParameterSetName = "Batch")] [ValidateScript({ Test-Path $_ -PathType Leaf })] [string]$BatchFile, [Parameter(Mandatory, ParameterSetName = "Search")] [Alias("Find")] [string]$Search, [Parameter(Mandatory, ParameterSetName = "Clipboard")] [Alias("Clip")] [switch]$FromClipboard, [Parameter(Mandatory, ParameterSetName = "Interactive")] [Alias("TUI", "Dashboard")] [switch]$Interactive, [string]$Output, [ValidateSet("best", "1080p", "720p", "480p")] [string]$Resolution = "best", [int]$Threads = 16, [switch]$Metadata, [Alias("Preview")] [switch]$Info, [switch]$Force, [switch]$FolderByActress, [switch]$Open, [switch]$Play, [string]$ToolPath, [string]$Proxy, [string]$DoHUrl = "https://cloudflare-dns.com/dns-query", [switch]$PassThru )begin{$null=Resolve-DLLazyFunction -Name 'Get-MissAV' -RelPath 'Public\Get-MissAV.ps1';$__sp={& Get-MissAV @PSBoundParameters}.GetSteppablePipeline($MyInvocation.CommandOrigin);$__sp.Begin($PSCmdlet)}process{$__sp.Process($_)}end{$__sp.End()}}
+function Get-MissAVClipboard{[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '')][CmdletBinding()][Alias("missav-clip")]param( [string]$Output, [ValidateSet("best", "1080p", "720p", "480p")] [string]$Resolution = "best", [int]$Threads = 16, [switch]$Metadata, [switch]$Info, [switch]$Force, [switch]$FolderByActress, [switch]$Open, [switch]$Play, [string]$ToolPath, [string]$Proxy, [string]$DoHUrl = "https://cloudflare-dns.com/dns-query", [switch]$PassThru )begin{$null=Resolve-DLLazyFunction -Name 'Get-MissAVClipboard' -RelPath 'Public\Get-MissAVClipboard.ps1';$__sp={& Get-MissAVClipboard @PSBoundParameters}.GetSteppablePipeline($MyInvocation.CommandOrigin);$__sp.Begin($PSCmdlet)}process{$__sp.Process($_)}end{$__sp.End()}}
+function Set-IGAuth{[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '')][CmdletBinding(DefaultParameterSetName = "Browser", SupportsShouldProcess = $true)][Alias("ig-auth", "ig-login")]param( [Parameter(ParameterSetName = "Browser", Mandatory = $true, Position = 0)] [ValidateSet("chrome", "firefox", "edge", "brave", "opera", "vivaldi")] [string]$Browser, [Parameter(ParameterSetName = "Browser", Mandatory = $false)] [string]$BrowserProfile, [Parameter(ParameterSetName = "CookieFile", Mandatory = $true, Position = 0)] [string]$CookiePath, [Parameter(ParameterSetName = "Clear", Mandatory = $true)] [switch]$Clear )& (Resolve-DLLazyFunction -Name 'Set-IGAuth' -RelPath 'Public\Set-IGAuth.ps1') @PSBoundParameters}
+function Start-MissAV{[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')][Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '')][CmdletBinding()][Alias("missav-tui")]param( [Parameter(Position = 0)] [Alias("Query", "Find")] [string]$Search, [Alias("Clip")] [switch]$FromClipboard, [string]$Output, [ValidateSet("best", "1080p", "720p", "480p")] [string]$Resolution = "best" )begin{$null=Resolve-DLLazyFunction -Name 'Start-MissAV' -RelPath 'Public\Start-MissAV.ps1';$__sp={& Start-MissAV @PSBoundParameters}.GetSteppablePipeline($MyInvocation.CommandOrigin);$__sp.Begin($PSCmdlet)}process{$__sp.Process($_)}end{$__sp.End()}}
+function Sync-Instagram{[CmdletBinding()][Alias("ig-sync")]param([string[]]$Tag,[int]$OnlyStaleHours,[switch]$DryRun,[switch]$EmergencyMode,[switch]$Force,[string]$Path,[switch]$PassThru)& (Resolve-DLLazyFunction -Name 'Sync-Instagram' -RelPath 'Public\Sync-Instagram.ps1') @PSBoundParameters}
+function Protect-IGAuthLogText{[CmdletBinding()][OutputType([string])]param([string]$Text)& (Resolve-DLLazyFunction -Name 'Protect-IGAuthLogText' -RelPath 'Public\Test-IGAuth.ps1') @PSBoundParameters}
+function Invoke-IGAuthOnlineCheck{[CmdletBinding()]param( [string]$VenvGalleryDLPath, [string]$Cookies, [string]$Browser, [string]$Target = "instagram" )& (Resolve-DLLazyFunction -Name 'Invoke-IGAuthOnlineCheck' -RelPath 'Public\Test-IGAuth.ps1') @PSBoundParameters}
+function Test-IGAuth{[CmdletBinding(DefaultParameterSetName = "Config")][Alias("ig-check")]param( [Parameter(ParameterSetName = "CookieFile", Mandatory = $true, Position = 0)] [string]$Cookies, [Parameter(ParameterSetName = "Browser", Mandatory = $true)] [string]$BrowserCookies, [Parameter(ParameterSetName = "Browser")] [string]$BrowserProfile, [switch]$Online, [string]$Target = "instagram" )& (Resolve-DLLazyFunction -Name 'Test-IGAuth' -RelPath 'Public\Test-IGAuth.ps1') @PSBoundParameters}
+function Get-VenvPackageVersions{[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '')][CmdletBinding()][OutputType([hashtable])]param()& (Resolve-DLLazyFunction -Name 'Get-VenvPackageVersions' -RelPath 'Public\Update-DLTools.ps1') @PSBoundParameters}
+function Get-DLRequirementsHashInfo{[CmdletBinding()]param()& (Resolve-DLLazyFunction -Name 'Get-DLRequirementsHashInfo' -RelPath 'Public\Update-DLTools.ps1') @PSBoundParameters}
+function Update-DLTools{[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '')][Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '')][CmdletBinding(SupportsShouldProcess = $true)][Alias("dl-update")]param( [switch]$Force )& (Resolve-DLLazyFunction -Name 'Update-DLTools' -RelPath 'Public\Update-DLTools.ps1') @PSBoundParameters}
+
+$Script:DLInitialized = $true
+$Now = [datetime]::Now
+$Script:DLEngines = @{
+    Instagram   = [PSCustomObject]@{
+        Name         = 'Instagram'
+        Domains      = @('instagram.com')
+        Description  = 'Specialist Instagram Archival Engine'
+        Capabilities = @{}
+        Handler      = 'Get-Instagram'
+        RegisteredAt = $Now
+    }
+    MissAV      = [PSCustomObject]@{
+        Name         = 'MissAV'
+        Domains      = @('missav.com', 'missav.ai', 'missav.ws', 'missav.live')
+        Description  = 'Specialist MissAV HLS Acquisition Engine'
+        Capabilities = @{}
+        Handler      = 'Get-MissAV'
+        RegisteredAt = $Now
+    }
+    LeakGallery = [PSCustomObject]@{
+        Name         = 'LeakGallery'
+        Domains      = @('leakgallery.com')
+        Description  = 'Specialist LeakGallery Media Acquisition Engine'
+        Capabilities = @{}
+        Handler      = 'Get-LeakGallery'
+        RegisteredAt = $Now
     }
 }
 
-# ─────────────────────────────────────────────────────────────────────────────
-# [2] LOAD PRIVATE MODULES (Core Infrastructure)
-# ─────────────────────────────────────────────────────────────────────────────
-$PrivateCorePath = Join-Path $PSScriptRoot "Private\Core"
-$CoreModules = @(
-    "Config.ps1",      # Must load first - others depend on config
-    "DLToolResolver.ps1", # Centralized external tool resolution (yt-dlp, gallery-dl, etc.)
-    "PythonEnv.ps1",   # Python Virtual Environment Manager
-    "History.ps1",     # Depends on config for history path
-    "Sorter.ps1",      # Depends on config for sort patterns
-    "Registry.ps1",    # Engine discovery system
-    "Safety.ps1",      # Safety & Ban Management (Phase 5)
-    "Ghost.ps1",       # Ghost Protocol (Stealth Mode)
-    "Queue.ps1",       # Parallel download queue (Phase 5)
-    "Resume.ps1"       # Resume & retry system (Phase 5)
+if ($HadEXEvent) {
+    foreach ($Eng in $Script:DLEngines.Values) {
+        Publish-EXEvent -EventName "DLEngineRegistered" -Data @{
+            Name    = $Eng.Name
+            Domains = $Eng.Domains
+        }
+    }
+    Publish-EXEvent -EventName "DownloaderInitialized" -Data @{
+        Version   = "2.1.0"
+        Engines   = $Script:DLEngines.Count
+        Timestamp = $Now
+    }
+}
+
+Export-ModuleMember -Function @(
+    'Get-Instagram', 'Sync-Instagram', 'Set-IGAuth', 'Get-IGAuth', 'Test-IGAuth', 'Get-IGHarvest', 'Get-IGFollowings', 'Move-IGDownload',
+    'Update-DLTools',
+    'Get-MissAV', 'Start-MissAV', 'Find-MissAV', 'Get-MissAVClipboard',
+    'Get-LeakGallery',
+    'Get-DLConfig', 'Set-DLConfig',
+    'Clear-DLHistory', 'Get-DLHistory', 'Remove-DLHistoryItem',
+    'Get-DLEngine', 'Get-DLEngines',
+    'Get-SafetyStatus', 'New-SafetyStrike', 'Reset-SafetyStatus'
+) -Alias @(
+    'ig', 'ig-archive', 'ig-sync', 'ig-auth', 'ig-login', 'ig-status', 'ig-check', 'ig-harvest', 'igh', 'Sort-IGDownload',
+    'dl-update', 'dlh',
+    'missav', 'missav-tui', 'missav-search', 'missav-clip',
+    'leakgallery', 'lg'
 )
-
-foreach ($Module in $CoreModules) {
-    $ModulePath = Join-Path $PrivateCorePath $Module
-    if (Test-Path $ModulePath) {
-        try {
-            . $ModulePath
-            Write-Verbose "[Downloader] Loaded: $Module"
-        }
-        catch {
-            Write-Error "[Downloader] FATAL: Failed to load Core module '$Module' - $($_.Exception.Message)" -ErrorAction Stop
-        }
-    }
-}
-
-# ─────────────────────────────────────────────────────────────────────────────
-# [2.5] LOAD PRIVATE HELPERS (Shared Logic)
-# ─────────────────────────────────────────────────────────────────────────────
-# ─────────────────────────────────────────────────────────────────────────────
-# [2.5] LOAD INTERNAL HELPERS
-# ─────────────────────────────────────────────────────────────────────────────
-$InternalHelpersPath = Join-Path $PSScriptRoot "Private\Helpers"
-if (Test-Path $InternalHelpersPath) {
-    $HelperFiles = Get-ChildItem -Path $InternalHelpersPath -Filter "*.ps1"
-    foreach ($File in $HelperFiles) {
-        try {
-            . $File.FullName
-            Write-Verbose "[Downloader] Loaded helper: $($File.BaseName)"
-        }
-        catch {
-            Write-Warning "[Downloader] Failed to load helper $($File.Name): $($_.Exception.Message)"
-        }
-    }
-}
-
-# ─────────────────────────────────────────────────────────────────────────────
-# [3] LOAD ENGINES (Platform Specialists)
-# ─────────────────────────────────────────────────────────────────────────────
-$EnginesPath = Join-Path $PSScriptRoot "Private\Engines"
-if (Test-Path $EnginesPath) {
-    # Recurse to find engines in subfolders (e.g., YouTube/, Instagram/)
-    $EngineFiles = Get-ChildItem -Path $EnginesPath -Filter "*.ps1" -Recurse -Exclude "_*"
-    foreach ($Engine in $EngineFiles) {
-        try {
-            . $Engine.FullName
-            Write-Verbose "[Downloader] Loaded engine: $($Engine.BaseName)"
-        }
-        catch {
-            Write-Warning "[Downloader] CRITICAL: Failed to load engine $($Engine.Name): $($_.Exception.Message)"
-            Write-Warning "Trace: $($_.ScriptStackTrace)"
-        }
-    }
-}
-else {
-    Write-Verbose "[Downloader] No engines found at: $EnginesPath (Core-only mode)"
-}
-
-# ─────────────────────────────────────────────────────────────────────────────
-# [4] LOAD PUBLIC FUNCTIONS
-# ─────────────────────────────────────────────────────────────────────────────
-$PublicPath = Join-Path $PSScriptRoot "Public"
-if (Test-Path $PublicPath) {
-    $PublicFiles = Get-ChildItem -Path $PublicPath -Filter "*.ps1"
-    foreach ($File in $PublicFiles) {
-        try {
-            . $File.FullName
-            Write-Verbose "[Downloader] Loaded public: $($File.BaseName)"
-        }
-        catch {
-            Write-Warning "[Downloader] Failed to load public $($File.Name): $($_.Exception.Message)"
-        }
-    }
-}
-
-# ─────────────────────────────────────────────────────────────────────────────
-# [5] INITIALIZE MODULE STATE
-# ─────────────────────────────────────────────────────────────────────────────
-$Script:DLModuleRoot = $PSScriptRoot
-$Script:DLHelpersPath = Join-Path $PSScriptRoot "Helpers"
-$Script:DLInitialized = $false
-
-# Initialize configuration and history on first use
-try {
-    Initialize-DLConfig
-    Initialize-DLHistory
-    Initialize-DLPython
-    $Script:DLInitialized = $true
-
-    # Fire initialization event if EmptyX.Core is available
-    if (Get-Command Publish-EXEvent -ErrorAction SilentlyContinue) {
-        Publish-EXEvent -EventName "DownloaderInitialized" -Data @{
-            Version   = "1.0.0"
-            Engines   = (Get-DLEngines).Count
-            Timestamp = Get-Date
-        }
-    }
-}
-catch {
-    Write-Warning "[Downloader] Initialization incomplete: $_"
-}
-
-# Export-ModuleMember is controlled by manifest's FunctionsToExport.
-# This ensures all public-facing functions are exported automatically.

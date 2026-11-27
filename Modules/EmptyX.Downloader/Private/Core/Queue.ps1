@@ -27,15 +27,15 @@ function Add-DLQueueItem {
     .PARAMETER Url
         URL to download.
     .PARAMETER Platform
-        Target platform (YouTube, Instagram, etc.).
+        Target platform (Instagram, MissAV, LeakGallery).
     .PARAMETER Options
-        Hashtable of download options (Quality, Output, etc.).
+        Hashtable of download options (Output, Resolution, etc.).
     .PARAMETER Priority
         Queue priority: Normal, High (High items processed first).
     .EXAMPLE
-        Add-DLQueueItem -Url "https://youtu.be/abc" -Platform "YouTube"
+        Add-DLQueueItem -Url "https://instagram.com/user" -Platform "Instagram"
     .EXAMPLE
-        Add-DLQueueItem -Url "https://youtu.be/xyz" -Platform "YouTube" -Options @{ Quality = "1080p" } -Priority High
+        Add-DLQueueItem -Url "SSIS-123" -Platform "MissAV" -Options @{ Resolution = "1080p" } -Priority High
     #>
     [CmdletBinding()]
     param(
@@ -44,8 +44,8 @@ function Add-DLQueueItem {
         [string]$Url,
 
         [Parameter(Position = 1)]
-        [ValidateSet("YouTube", "Instagram", "TikTok", "Twitter", "Twitch", "Reddit", "Bilibili")]
-        [string]$Platform = "YouTube",
+        [ValidateSet("Instagram", "MissAV", "LeakGallery")]
+        [string]$Platform = "Instagram",
 
         [hashtable]$Options = @{},
 
@@ -236,18 +236,36 @@ function Start-DLQueue {
                     Import-Module $ModulePath -Force
 
                     switch ($Platform) {
-                        "YouTube" {
-                            $Params = @{ Url = $Url }
-                            if ($Options.Quality) { $Params.Quality = $Options.Quality }
+                        "Instagram" {
+                            $Params = @{ Target = $Url; PassThru = $true }
                             if ($Options.Output) { $Params.Output = $Options.Output }
-                            if ($Options.AudioOnly) { $Params.AudioOnly = $true }
-                            if ($Options.Force) { $Params.Force = $true }
-                            if ($Options.NoHistory) { $Params.NoHistory = $true }
+                            if ($Options.Posts) { $Params.Posts = $true }
+                            if ($Options.Reels) { $Params.Reels = $true }
+                            if ($Options.Stories) { $Params.Stories = $true }
+                            if ($Options.Highlights) { $Params.Highlights = $true }
+                            if ($Options.All) { $Params.All = $true }
 
-                            Get-YouTube @Params
+                            Get-Instagram @Params
+                        }
+                        "MissAV" {
+                            $Params = @{ Target = $Url; PassThru = $true }
+                            if ($Options.Output) { $Params.Output = $Options.Output }
+                            if ($Options.Resolution) { $Params.Resolution = $Options.Resolution }
+                            if ($Options.Threads) { $Params.Threads = $Options.Threads }
+                            if ($Options.Force) { $Params.Force = $true }
+
+                            Get-MissAV @Params
+                        }
+                        "LeakGallery" {
+                            $Params = @{ Target = $Url; PassThru = $true }
+                            if ($Options.Output) { $Params.Output = $Options.Output }
+                            if ($Options.Mode) { $Params.Mode = $Options.Mode }
+                            if ($Options.Threads) { $Params.Threads = $Options.Threads }
+
+                            Get-LeakGallery @Params
                         }
                         default {
-                            throw "Platform '$Platform' not implemented yet."
+                            throw "Platform '$Platform' is not supported."
                         }
                     }
                 }

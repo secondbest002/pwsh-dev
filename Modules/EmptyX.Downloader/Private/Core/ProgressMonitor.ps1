@@ -1,4 +1,4 @@
-# ╔══════════════════════════════════════════════════════════════════════════════╗
+﻿# ╔══════════════════════════════════════════════════════════════════════════════╗
 # ║  ProgressMonitor.ps1 :: Real-time Download Progress Monitoring               ║
 # ║  Tracks file changes in background for live EXVS progress bars               ║
 # ╚══════════════════════════════════════════════════════════════════════════════╝
@@ -149,9 +149,19 @@ function Start-DLProgressMonitor {
         }
     }
     
-    # Start background job
+    # Start background job (prefer ThreadJob for low latency, fallback to Start-Job)
     try {
-        $Job = Start-Job -ScriptBlock $MonitorScript -ArgumentList $OutputPath, $UpdateIntervalSeconds, $EstimatedTotal -Name "DL-ProgressMonitor-$(Get-Random)"
+        $JobName = "DL-ProgressMonitor-$(Get-Random)"
+        if (Get-Command Start-ThreadJob -ErrorAction SilentlyContinue) {
+            $Job = Start-ThreadJob -ScriptBlock $MonitorScript -ArgumentList $OutputPath, $UpdateIntervalSeconds, $EstimatedTotal -Name $JobName
+        }
+        else {
+            $Job = Start-Job -ScriptBlock $MonitorScript -ArgumentList $OutputPath, $UpdateIntervalSeconds, $EstimatedTotal -Name $JobName
+        }
+        $WaitTimer = [System.Diagnostics.Stopwatch]::StartNew()
+        while ($Job.State -eq 'NotStarted' -and $WaitTimer.ElapsedMilliseconds -lt 2000) {
+            Start-Sleep -Milliseconds 20
+        }
         Write-Verbose "[ProgressMonitor] Job started: $($Job.Name) (ID: $($Job.Id))"
         return $Job
     }

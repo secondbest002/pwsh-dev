@@ -1,4 +1,4 @@
-# Tests/Unit/Engine.Tests.ps1
+﻿# Tests/Unit/Engine.Tests.ps1
 # ╔══════════════════════════════════════════════════════════════════════════════╗
 # ║  Engine Registry Unit Tests (Mocked)                                         ║
 # ╚══════════════════════════════════════════════════════════════════════════════╝
@@ -37,8 +37,8 @@ Describe "Registry :: Register-DLEngine" {
 Describe "Registry :: Get-DLEngine" {
     BeforeAll {
         $Script:DLEngines = @{}
-        Register-DLEngine -Name "YouTube" -Domains @("youtube.com", "youtu.be") -Handler "Invoke-YT"
-        Register-DLEngine -Name "Instagram" -Domains @("instagram.com") -Handler "Invoke-IG"
+        Register-DLEngine -Name "MissAV" -Domains @("missav.com", "missav.ai") -Handler "Get-MissAV"
+        Register-DLEngine -Name "Instagram" -Domains @("instagram.com") -Handler "Get-Instagram"
     }
 
     It "Should find engine by exact domain match" {
@@ -47,11 +47,8 @@ Describe "Registry :: Get-DLEngine" {
     }
 
     It "Should find engine by subdomain match" {
-        $Engine = Get-DLEngine -Url "https://music.youtube.com/watch?v=123"
-        $Engine.Name | Should -Be "YouTube" # Because youtube.com is registered
-        # Wait, strictly 'music.youtube.com' matches '*.youtube.com' logic?
-        # Let's check logic: $Domain.EndsWith(".$Normalized")
-        # music.youtube.com ends with .youtube.com -> Yes.
+        $Engine = Get-DLEngine -Url "https://cdn.missav.com/ssis-123"
+        $Engine.Name | Should -Be "MissAV"
     }
 
     It "Should return null for unknown domain" {
@@ -60,8 +57,8 @@ Describe "Registry :: Get-DLEngine" {
     }
 
     It "Should handle www prefix correctly" {
-        $Engine = Get-DLEngine -Url "https://www.youtube.com/watch"
-        $Engine.Name | Should -Be "YouTube"
+        $Engine = Get-DLEngine -Url "https://www.missav.com/ssis-123"
+        $Engine.Name | Should -Be "MissAV"
     }
 }
 

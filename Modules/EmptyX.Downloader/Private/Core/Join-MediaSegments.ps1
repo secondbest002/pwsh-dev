@@ -1,11 +1,11 @@
-function Join-MediaSegments {
+﻿function Join-MediaSegments {
     <#
     .SYNOPSIS
     Joins multiple video segments into a single file using FFmpeg.
     
     .DESCRIPTION
     Uses the FFmpeg 'concat demuxer' to efficiently merge video clips without re-encoding.
-    Ideal for joining Instagram Stories or multi-part TikToks.
+    Ideal for joining Instagram Stories or multi-part clips.
     
     .PARAMETER Segments
     List of file paths to join. Must be sorted in desired order.
@@ -84,14 +84,7 @@ function Join-MediaSegments {
         # 4. Cleanup (Optional)
         if ($Cleanup) {
             foreach ($File in $SanitizedSegments) {
-                # Use Remove-ToRecycleBin if available (from Core), else Move to a .spliced folder?
-                # For safety, let's look for Remove-ToRecycleBin
-                if (Get-Command Remove-ToRecycleBin -ErrorAction SilentlyContinue) {
-                    Remove-ToRecycleBin -Path $File
-                }
-                else {
-                    Rename-Item -Path $File -NewName "$($File).stitched"
-                }
+                Rename-Item -Path $File -NewName "$($File).stitched"
             }
         }
         return $OutputPath

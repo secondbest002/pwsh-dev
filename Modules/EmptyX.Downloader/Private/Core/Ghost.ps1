@@ -1,4 +1,4 @@
-# ╔══════════════════════════════════════════════════════════════════════════════╗
+﻿# ╔══════════════════════════════════════════════════════════════════════════════╗
 # ║  Ghost.ps1 :: The stealth engine for EmptyX.Downloader                       ║
 # ║  Mimics human behavior with randomized jitter and fatigue.                   ║
 # ╚══════════════════════════════════════════════════════════════════════════════╝
@@ -26,6 +26,20 @@ function Get-GaussianRandom {
     $u2 = 1.0 - (Get-Random -Minimum 0.0 -Maximum 1.0)
     $RandStdNormal = [Math]::Sqrt(-2.0 * [Math]::Log($u1)) * [Math]::Sin(2.0 * [Math]::PI * $u2)
     return $Mean + $StdDev * $RandStdNormal
+}
+
+function Invoke-GhostWait {
+    param(
+        [string]$Message,
+        [double]$Seconds
+    )
+    if (Get-Command Write-SereneLog -ErrorAction SilentlyContinue) {
+        Write-SereneLog -Message $Message -Style "Info"
+    }
+    else {
+        Write-Host "  $Message" -ForegroundColor DarkYellow
+    }
+    Start-Sleep -Seconds $Seconds
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -60,16 +74,9 @@ function Invoke-GhostNap {
     # 3. Increment fatigue counter
     $Script:GhostActionCount++
 
-    # 4. Visual Feedback
+    # 4. Wait with stealth log
     $IconGhost = [char]0xF6E2 # nf-mdi-ghost
-    $Message = "Ghost Nap: $('{0:N2}' -f $Duration)s"
-    
-    if (Get-Command Write-DLActivity -ErrorAction SilentlyContinue) {
-        Write-DLActivity -Message $Message -Type Waiting -Duration $Duration
-    }
-    else {
-        Start-Sleep -Seconds $Duration
-    }
+    Invoke-GhostWait -Message "$IconGhost Ghost Nap: $('{0:N2}' -f $Duration)s" -Seconds $Duration
 
     # 5. Check for Coffee Break
     if ($Script:GhostActionCount -ge $Script:GhostNextCoffeeBreak) {
@@ -92,9 +99,9 @@ function Invoke-GhostSleep {
     $Seconds = $Minutes * 60
     
     $IconCoffee = [char]0xF0F4 # nf-fa-coffee
-    $Msg = "Fatigue high. Taking a coffee break ($Minutes min)..."
+    $Msg = "$IconCoffee Fatigue high. Taking a coffee break ($Minutes min)..."
 
-    Write-DLActivity -Message $Msg -Type Waiting -Duration $Seconds
+    Invoke-GhostWait -Message $Msg -Seconds $Seconds
 
     # Reset Counters
     $Script:GhostActionCount = 0

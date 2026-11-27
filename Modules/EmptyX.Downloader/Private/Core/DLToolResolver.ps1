@@ -1,4 +1,4 @@
-# ╔══════════════════════════════════════════════════════════════════════════════╗
+﻿# ╔══════════════════════════════════════════════════════════════════════════════╗
 # ║  DLToolResolver.ps1 :: Centralized External Tool Resolution                  ║
 # ║  Single source of truth for yt-dlp, gallery-dl, aria2c, ffmpeg discovery     ║
 # ╚══════════════════════════════════════════════════════════════════════════════╝
@@ -52,6 +52,18 @@ $Script:KnownPaths = @{
         "$env:USERPROFILE\scoop\apps\ffmpeg\current\bin\ffmpeg.exe",
         "$env:ChocolateyInstall\bin\ffmpeg.exe"
     )
+    "deno" = @(
+        "$env:USERPROFILE\.deno\bin\deno.exe",
+        "$env:USERPROFILE\scoop\shims\deno.exe",
+        "$env:USERPROFILE\scoop\apps\deno\current\deno.exe",
+        "$env:ChocolateyInstall\bin\deno.exe"
+    )
+    "n-m3u8dl-re" = @(
+        "$env:USERPROFILE\scoop\shims\N_m3u8DL-RE.exe",
+        "$env:USERPROFILE\scoop\shims\n-m3u8dl-re.exe",
+        "$env:USERPROFILE\scoop\apps\n-m3u8dl-re\current\N_m3u8DL-RE.exe",
+        "$env:ChocolateyInstall\bin\N_m3u8DL-RE.exe"
+    )
 }
 
 # Python module equivalents for pip-installed tools
@@ -89,7 +101,7 @@ function Resolve-DLTool {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
-        [ValidateSet("yt-dlp", "gallery-dl", "aria2c", "ffmpeg")]
+        [ValidateSet("yt-dlp", "gallery-dl", "aria2c", "ffmpeg", "deno", "n-m3u8dl-re")]
         [string]$Name,
 
         [switch]$NoCache
@@ -115,7 +127,8 @@ function Resolve-DLTool {
     $ConfigKey = "ToolPath_$($Name -replace '-', '')"  # "ToolPath_ytdlp"
     try {
         if (Get-Command Get-DLConfig -ErrorAction SilentlyContinue) {
-            $ConfigPath = Get-DLConfig -Key $ConfigKey -ErrorAction SilentlyContinue
+            $AllConfig = Get-DLConfig
+            $ConfigPath = if ($AllConfig -and $AllConfig.ContainsKey($ConfigKey)) { $AllConfig[$ConfigKey] } else { $null }
             if ($ConfigPath -and (Test-Path $ConfigPath)) {
                 $Result.Found = $true
                 $Result.Path = $ConfigPath
@@ -154,17 +167,20 @@ function Resolve-DLTool {
     # ─────────────────────────────────────────────────────────────────────────
     # Layer 3: System PATH (Get-Command)
     # ─────────────────────────────────────────────────────────────────────────
-    $PathCommand = Get-Command $Name -ErrorAction SilentlyContinue
-    if ($PathCommand) {
-        $Result.Found = $true
-        $Result.Path = $PathCommand.Source
-        $Result.Mode = "direct"
-        $Result.Source = "path"
-        Write-Verbose "[DLToolResolver] Found $Name in PATH: $($PathCommand.Source)"
-        
-        $Result.Version = Get-ToolVersion -Path $PathCommand.Source -Name $Name
-        $Script:ToolCache[$Name] = $Result
-        return $Result
+    $CandidateNames = if ($Name -eq "n-m3u8dl-re") { @("N_m3u8DL-RE", "n-m3u8dl-re") } else { @($Name) }
+    foreach ($Cand in $CandidateNames) {
+        $PathCommand = Get-Command $Cand -ErrorAction SilentlyContinue
+        if ($PathCommand) {
+            $Result.Found = $true
+            $Result.Path = $PathCommand.Source
+            $Result.Mode = "direct"
+            $Result.Source = "path"
+            Write-Verbose "[DLToolResolver] Found $Name in PATH: $($PathCommand.Source)"
+            
+            $Result.Version = Get-ToolVersion -Path $PathCommand.Source -Name $Name
+            $Script:ToolCache[$Name] = $Result
+            return $Result
+        }
     }
 
     # ─────────────────────────────────────────────────────────────────────────
@@ -285,7 +301,7 @@ function Invoke-DLTool {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
-        [ValidateSet("yt-dlp", "gallery-dl", "aria2c", "ffmpeg")]
+        [ValidateSet("yt-dlp", "gallery-dl", "aria2c", "ffmpeg", "deno", "n-m3u8dl-re")]
         [string]$Name,
 
         [string[]]$Arguments
@@ -294,7 +310,7 @@ function Invoke-DLTool {
     $Tool = Resolve-DLTool -Name $Name
     
     if (-not $Tool.Found) {
-        throw "$Name is not installed. Use 'pip install $Name' or 'scoop install $Name' to install."
+        throw "$Name is not installed. Use 'winget install' or 'pip install $Name' to install."
     }
 
     if ($Tool.Mode -eq "module") {
@@ -335,7 +351,7 @@ function Test-DLToolInstalled {
     #>
     param(
         [Parameter(Mandatory)]
-        [ValidateSet("yt-dlp", "gallery-dl", "aria2c", "ffmpeg")]
+        [ValidateSet("yt-dlp", "gallery-dl", "aria2c", "ffmpeg", "deno", "n-m3u8dl-re")]
         [string]$Name
     )
 

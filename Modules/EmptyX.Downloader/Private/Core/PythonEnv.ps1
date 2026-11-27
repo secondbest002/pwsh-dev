@@ -1,55 +1,108 @@
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '')]
+param()
+
 function Initialize-DLPython {
     <#
     .SYNOPSIS
         Initializes the Python virtual environment for the Downloader module.
     .DESCRIPTION
         Checks for Python installation, creates a .venv if it doesn't exist,
-        and ensures all requirements are installed.
+        syncs requirements.txt via a SHA-256 hash marker (.requirements.sha256),
+        and optionally upgrades core downloader tools inside .venv.
+    .PARAMETER Force
+        Recreates the virtual environment and forces requirement reinstallation.
+    .PARAMETER Upgrade
+        Upgrades gallery-dl, yt-dlp, instaloader, and curl-cffi in .venv
+        and refreshes the .requirements.sha256 marker.
     #>
     [CmdletBinding()]
     param(
-        [switch]$Force
+        [switch]$Force,
+        [switch]$Upgrade
     )
 
     $PythonDir = Join-Path $Script:DLModuleRoot "Private\Resources\Python"
     $VenvPath = Join-Path $PythonDir ".venv"
     $RequirementsPath = Join-Path $PythonDir "requirements.txt"
     $PythonExe = if ($IsWindows) { Join-Path $VenvPath "Scripts\python.exe" } else { Join-Path $VenvPath "bin/python" }
+    $HashMarkerPath = Join-Path $VenvPath ".requirements.sha256"
+    $LegacyMarkerPath = Join-Path $VenvPath ".installed"
 
-    # 1. Check for global Python
-    if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
-        Write-Error "Python 3 is required but not found in PATH."
-        return $false
-    }
+    # 1. Create Venv if missing, broken, or Forced
+    if ($Force -or -not (Test-Path $VenvPath) -or -not (Test-Path $PythonExe)) {
+        if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
+            Write-Error "Python 3 is required but not found in PATH."
+            return $false
+        }
 
-    # 2. Create Venv if missing or Forced
-    if ($Force -or -not (Test-Path $VenvPath)) {
         Write-Host "Creating Python virtual environment..." -ForegroundColor Gray
         & python -m venv $VenvPath
-        if ($LASTEXITCODE -ne 0) {
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $PythonExe)) {
             Write-Error "Failed to create virtual environment."
             return $false
         }
     }
 
-    # 3. Handle Requirements (with Marker File optimization)
-    $MarkerPath = Join-Path $VenvPath ".installed"
-    if ($Force -or -not (Test-Path $MarkerPath) -or -not (Test-Path $VenvPath)) {
-        if (Test-Path $RequirementsPath) {
+    # 2. Check requirements.txt SHA-256 marker
+    $CurrentReqHash = $null
+    if (Test-Path $RequirementsPath) {
+        $CurrentReqHash = (Get-FileHash -Path $RequirementsPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
+
+    $StoredReqHash = $null
+    if (Test-Path $HashMarkerPath) {
+        $RawHash = Get-Content -Path $HashMarkerPath -Raw -ErrorAction SilentlyContinue
+        if ($null -ne $RawHash) {
+            $StoredReqHash = $RawHash.Trim().ToLowerInvariant()
+        }
+    }
+
+    $NeedsSync = $Force -or $Upgrade -or ($null -ne $CurrentReqHash -and $StoredReqHash -ne $CurrentReqHash)
+
+    if ($NeedsSync) {
+        # Self-heal pip if a prior interrupted upgrade left broken ~ip directories
+        & $PythonExe -m pip --version *> $null
+        if ($LASTEXITCODE -ne 0) {
+            $SitePackages = if ($IsWindows) { Join-Path $VenvPath "Lib\site-packages" } else { $null }
+            if ($SitePackages -and (Test-Path $SitePackages)) {
+                Get-ChildItem -Path $SitePackages -Filter "~*" -Force -ErrorAction SilentlyContinue |
+                    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+            }
+            & $PythonExe -m ensurepip --upgrade *> $null
+            if ($LASTEXITCODE -ne 0) {
+                Write-Error "Failed to repair pip in virtual environment."
+                return $false
+            }
+        }
+
+        if ($null -ne $CurrentReqHash) {
             Write-Host "Syncing Python requirements..." -ForegroundColor Gray
-            & $PythonExe -m pip install -q --upgrade pip
-            & $PythonExe -m pip install -q -r $RequirementsPath
+            & $PythonExe -m pip install -q --timeout 60 -r $RequirementsPath
             if ($LASTEXITCODE -ne 0) {
                 Write-Error "Failed to install requirements."
                 return $false
             }
-            # Create marker file to skip future checks
-            New-Item -Path $MarkerPath -ItemType File -Force | Out-Null
-            Write-Verbose "[Downloader] Python environment synchronized and marked."
         }
+
+        if ($Upgrade) {
+            Write-Host "Upgrading Python downloader packages..." -ForegroundColor Gray
+            & $PythonExe -m pip install -q --timeout 60 --upgrade gallery-dl yt-dlp instaloader curl-cffi
+            if ($LASTEXITCODE -ne 0) {
+                Write-Error "Failed to upgrade downloader packages in .venv."
+                return $false
+            }
+        }
+
+        if ($null -ne $CurrentReqHash) {
+            Set-Content -Path $HashMarkerPath -Value $CurrentReqHash -Encoding UTF8 -NoNewline
+        }
+        if (Test-Path $LegacyMarkerPath) {
+            Remove-Item -Path $LegacyMarkerPath -Force -ErrorAction SilentlyContinue
+        }
+        Write-Verbose "[Downloader] Python environment synchronized and hash marker updated."
     }
     else {
-        Write-Verbose "[Downloader] Python environment already marked as synced. Skipping pip check."
+        Write-Verbose "[Downloader] Python requirements hash matches (.requirements.sha256). Skipping pip check."
     }
 
     $Script:DLPythonPath = $PythonExe
@@ -61,17 +114,24 @@ function Invoke-DLPython {
     .SYNOPSIS
         Executes a Python command within the module's virtual environment.
     #>
+    [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
         [string[]]$ArgumentList
     )
 
-    if (-not $Script:DLPythonPath) {
-        Initialize-DLPython | Out-Null
+    $InitOk = $true
+    if (-not $Script:DLPythonPath -or -not (Test-Path $Script:DLPythonPath)) {
+        $InitResult = Initialize-DLPython
+        if ($null -ne $InitResult) {
+            $LastResult = $InitResult | Select-Object -Last 1
+            $InitOk = [bool]$LastResult
+        }
     }
 
-    if (-not $Script:DLPythonPath) {
+    if (-not $InitOk -or -not $Script:DLPythonPath -or -not (Test-Path $Script:DLPythonPath)) {
         Write-Error "Python context not initialized."
+        $global:LASTEXITCODE = 1
         return
     }
 
@@ -79,14 +139,26 @@ function Invoke-DLPython {
     $PythonDir = Join-Path $Script:DLModuleRoot "Private\Resources\Python"
     $MainPyPath = Join-Path $PythonDir "main.py"
 
-    # Set PYTHONPATH so 'from core.engines import ...' works from any directory
-    $env:PYTHONPATH = $PythonDir
-
     # Replace 'main.py' with the absolute path in ArgumentList
     $ResolvedArgs = $ArgumentList | ForEach-Object {
         if ($_ -eq "main.py") { $MainPyPath } else { $_ }
     }
 
-    & $Script:DLPythonPath @ResolvedArgs
-}
+    # Save and restore process-scoped Python environment variables cleanly
+    $OrigPythonPath = [Environment]::GetEnvironmentVariable('PYTHONPATH', 'Process')
+    $OrigPythonIOEncoding = [Environment]::GetEnvironmentVariable('PYTHONIOENCODING', 'Process')
+    $OrigPythonUtf8 = [Environment]::GetEnvironmentVariable('PYTHONUTF8', 'Process')
 
+    try {
+        [Environment]::SetEnvironmentVariable('PYTHONPATH', $PythonDir, 'Process')
+        [Environment]::SetEnvironmentVariable('PYTHONIOENCODING', 'utf-8', 'Process')
+        [Environment]::SetEnvironmentVariable('PYTHONUTF8', '1', 'Process')
+
+        & $Script:DLPythonPath @ResolvedArgs
+    }
+    finally {
+        [Environment]::SetEnvironmentVariable('PYTHONPATH', $OrigPythonPath, 'Process')
+        [Environment]::SetEnvironmentVariable('PYTHONIOENCODING', $OrigPythonIOEncoding, 'Process')
+        [Environment]::SetEnvironmentVariable('PYTHONUTF8', $OrigPythonUtf8, 'Process')
+    }
+}

@@ -104,6 +104,7 @@ function Register-DLPartial {
         [string]$Url,
 
         [Parameter(Mandatory)]
+        [ValidateSet("Instagram", "MissAV", "LeakGallery")]
         [string]$Platform,
 
         [Parameter(Mandatory)]
@@ -128,7 +129,7 @@ function Register-DLPartial {
         LastError  = $null
     }
 
-    Save-DLPartialDownloads
+    Export-DLPartialDownloads
 }
 
 function Complete-DLPartial {
@@ -143,6 +144,7 @@ function Complete-DLPartial {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
+        [ValidateSet("Instagram", "MissAV", "LeakGallery")]
         [string]$Platform,
 
         [Parameter(Mandatory)]
@@ -195,8 +197,8 @@ function Resume-DLDownload {
     .SYNOPSIS
         Resumes interrupted downloads.
     .DESCRIPTION
-        Attempts to resume partial downloads. Uses yt-dlp's built-in resume
-        capability for partially downloaded files.
+        Attempts to resume partial downloads across supported platforms
+        (Instagram, MissAV, LeakGallery).
     .PARAMETER Platform
         Filter by platform.
     .PARAMETER All
@@ -205,7 +207,7 @@ function Resume-DLDownload {
         Resume-DLDownload -All
         # Resumes all partial downloads
     .EXAMPLE
-        Get-DLPartial | Where-Object Platform -eq "YouTube" | Resume-DLDownload
+        Get-DLPartial | Where-Object Platform -eq "Instagram" | Resume-DLDownload
     #>
     [CmdletBinding()]
     param(
@@ -266,9 +268,23 @@ function Resume-DLDownload {
 
                 try {
                     switch ($Item.Platform) {
-                        "YouTube" {
-                            $Result = Get-YouTube -Url $Item.Url -Force -NoHistory
-                            if ($Result) {
+                        "Instagram" {
+                            $Result = Get-Instagram -Target $Item.Url -PassThru
+                            if ($Result -and $Result.Success) {
+                                $Success = $true
+                                Complete-DLPartial -Platform $Item.Platform -VideoId $Item.VideoId
+                            }
+                        }
+                        "MissAV" {
+                            $Result = Get-MissAV -Target $Item.Url -Force -PassThru
+                            if ($Result -and ($Result | Where-Object { $_.Status -in @("Success", "Skipped") })) {
+                                $Success = $true
+                                Complete-DLPartial -Platform $Item.Platform -VideoId $Item.VideoId
+                            }
+                        }
+                        "LeakGallery" {
+                            $Result = Get-LeakGallery -Target $Item.Url -PassThru
+                            if ($Result -and ($Result | Where-Object { $_.Status -eq "Success" })) {
                                 $Success = $true
                                 Complete-DLPartial -Platform $Item.Platform -VideoId $Item.VideoId
                             }
@@ -300,7 +316,7 @@ function Resume-DLDownload {
                         if ($Script:DLPartialDownloads.ContainsKey($Key)) {
                             $Script:DLPartialDownloads[$Key].Attempts = $Attempts
                             $Script:DLPartialDownloads[$Key].LastError = $ErrorMsg
-                            Save-DLPartialDownloads
+                            Export-DLPartialDownloads
                         }
                         throw
                     }
@@ -355,7 +371,7 @@ function Clear-DLPartial {
 
     if ($Confirmed) {
         $Script:DLPartialDownloads = @{}
-        Save-DLPartialDownloads
+        Export-DLPartialDownloads
         Write-Host "✓ Cleared $Count partial download record(s)." -ForegroundColor Green
     }
 }

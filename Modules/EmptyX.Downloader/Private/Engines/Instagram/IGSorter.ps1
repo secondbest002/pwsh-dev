@@ -5,7 +5,6 @@
 
 # PSScriptAnalyzer Suppression: Uses Write-Host for user feedback
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '')]
-[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '')]
 param()
 
@@ -19,27 +18,28 @@ $Script:IGMediaTypes = @{
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
-# SORT-IGDOWNLOAD :: Main Sorting Function
+# MOVE-IGDOWNLOAD (Alias: Sort-IGDownload) :: Main Sorting Function
 # ─────────────────────────────────────────────────────────────────────────────
-function Sort-IGDownload {
+function Move-IGDownload {
     <#
     .SYNOPSIS
-        Sorts Instagram downloads into Videos/ and Photos/ folders.
+        Organizes Instagram downloads into Videos/ and Photos/ folders.
     .DESCRIPTION
         After a download completes, this function organizes the flat file dump
         into clean subfolders based on file extension. JSON metadata files are
         moved to a hidden .metadata/ folder.
     .PARAMETER Path
-        Path to the Instagram download folder (e.g., Downloads/Media/Instagram/username).
+        Path to the Instagram download folder (e.g., E:\IDM\IG\username).
     .PARAMETER WhatIf
         Preview the sort operation without moving files.
     .EXAMPLE
-        Sort-IGDownload -Path "C:\Users\firda\Downloads\Media\Instagram\maikasaito09"
+        Move-IGDownload -Path "E:\IDM\IG\username"
     .EXAMPLE
         Sort-IGDownload -Path $OutputPath -WhatIf
         # Shows what would be moved without doing it
     #>
     [CmdletBinding(SupportsShouldProcess)]
+    [Alias("Sort-IGDownload")]
     param(
         [Parameter(Mandatory)]
         [ValidateScript({ Test-Path $_ -PathType Container })]

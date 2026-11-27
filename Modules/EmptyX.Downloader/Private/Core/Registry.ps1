@@ -18,9 +18,9 @@ function Register-DLEngine {
         Engines register themselves with metadata about supported domains
         and capabilities. This enables URL-based dispatch.
     .PARAMETER Name
-        Engine name (e.g., "YouTube", "Instagram").
+        Engine name (e.g., "Instagram", "MissAV", "LeakGallery").
     .PARAMETER Domains
-        Array of supported domains (e.g., "youtube.com", "youtu.be").
+        Array of supported domains (e.g., "instagram.com", "missav.com").
     .PARAMETER Description
         Human-readable description.
     .PARAMETER Capabilities
@@ -28,7 +28,7 @@ function Register-DLEngine {
     .PARAMETER Handler
         ScriptBlock or function name that handles downloads.
     .EXAMPLE
-        Register-DLEngine -Name "YouTube" -Domains @("youtube.com", "youtu.be") -Handler "Invoke-YouTubeDownload"
+        Register-DLEngine -Name "Instagram" -Domains @("instagram.com") -Handler "Get-Instagram"
     #>
     [CmdletBinding()]
     param(
@@ -127,11 +127,11 @@ function Get-DLEngine {
     .PARAMETER Name
         Direct engine lookup by name.
     .EXAMPLE
-        Get-DLEngine -Url "https://www.youtube.com/watch?v=abc123"
-        # Returns YouTube engine
+        Get-DLEngine -Url "https://www.instagram.com/user/"
+        # Returns Instagram engine
     .EXAMPLE
-        Get-DLEngine -Name "YouTube"
-        # Returns YouTube engine directly
+        Get-DLEngine -Name "Instagram"
+        # Returns Instagram engine directly
     #>
     [CmdletBinding()]
     param(
@@ -188,7 +188,7 @@ function Test-DLUrlSupported {
     .PARAMETER Url
         URL to check.
     .EXAMPLE
-        Test-DLUrlSupported -Url "https://youtube.com/watch?v=abc"
+        Test-DLUrlSupported -Url "https://instagram.com/user"
         # Returns $true
     .EXAMPLE
         Test-DLUrlSupported -Url "https://example.com/video"
@@ -215,7 +215,7 @@ function Invoke-DLEngine {
     .PARAMETER Options
         Hashtable of download options passed to the engine.
     .EXAMPLE
-        Invoke-DLEngine -Url "https://youtube.com/watch?v=abc" -Options @{ Quality = "1080p" }
+        Invoke-DLEngine -Url "https://missav.com/ssis-123" -Options @{ Resolution = "1080p" }
     #>
     [CmdletBinding()]
     param(

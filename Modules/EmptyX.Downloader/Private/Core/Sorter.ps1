@@ -82,7 +82,7 @@ function Get-DLSortedPath {
     .PARAMETER Extension
         File extension (with or without dot).
     .PARAMETER Platform
-        Platform name (YouTube, Instagram, etc.).
+        Platform name (Instagram, MissAV, LeakGallery).
     .PARAMETER Channel
         Channel/uploader name (optional).
     .PARAMETER Date
@@ -92,7 +92,7 @@ function Get-DLSortedPath {
     .PARAMETER Pattern
         Sort pattern to use (optional, uses config default).
     .EXAMPLE
-        Get-DLSortedPath -Title "My Video" -Extension "mp4" -Platform "YouTube" -Channel "MyChannel"
+        Get-DLSortedPath -Title "My Video" -Extension "mp4" -Platform "Instagram" -Channel "user"
         # Returns: D:\Downloads\Media\2026\01\My Video.mp4 (ByDate pattern)
     #>
     [CmdletBinding()]
@@ -150,26 +150,24 @@ function Get-DLSortedPath {
     elseif ($Pattern -eq "Smart") {
         # Smart Logic: Platform-Specific Behavior
         switch ($Platform) {
-            "YouTube" {
-                # YouTube is handled by Get-YouTube.ps1 using YouTubePath
-                # Sorter here provides fallback/reporting path
-                # Flat structure: "Title.ext"
-                $Template = "{Title}.{ext}"
-                $BasePath = Get-DLConfig -Key "YouTubePath"
-            }
             "Instagram" {
                 # Structure: InstagramPath\User\Type\File
                 $Template = "{Channel}\{Format}\{Title}.{ext}"
                 $BasePath = Get-DLConfig -Key "InstagramPath"
             }
-            "TikTok" {
-                # Structure: TikTokPath\User\Type\File
+            "MissAV" {
+                # Structure: JAVStoragePath\Title.ext
+                $Template = "{Title}.{ext}"
+                $BasePath = Get-DLConfig -Key "JAVStoragePath"
+            }
+            "LeakGallery" {
+                # Structure: LeakGalleryPath\User\Type\File
                 $Template = "{Channel}\{Format}\{Title}.{ext}"
-                $BasePath = Get-DLConfig -Key "TikTokPath"
+                $BasePath = Get-DLConfig -Key "LeakGalleryPath"
             }
             Default {
                 # Fail-fast: Unknown platforms should be handled explicitly
-                throw "Unknown platform '$Platform'. Supported: YouTube, Instagram, TikTok."
+                throw "Unknown platform '$Platform'. Supported: Instagram, MissAV, LeakGallery."
             }
         }
     }
@@ -233,7 +231,7 @@ function Get-DLAvailablePatterns {
     $ExampleValues = @{
         Title    = "My Video"
         ext      = "mp4"
-        Platform = "YouTube"
+        Platform = "Instagram"
         Channel  = "MyChannel"
         Year     = (Get-Date).ToString("yyyy")
         Month    = (Get-Date).ToString("MM")

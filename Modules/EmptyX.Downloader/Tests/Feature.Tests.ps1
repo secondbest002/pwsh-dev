@@ -3,68 +3,75 @@
 param()
 
 # Tests/Feature.Tests.ps1
-# Enterprise Feature Validation for EmptyX.Downloader
-# QA Audit Level 4 Requirement
+# Enterprise Feature Validation for EmptyX.Downloader (Pester 5)
 
-$Here = Split-Path -Parent $MyInvocation.MyCommand.Path
-$ProjectRoot = Split-Path $Here -Parent
-$ModulePath = Join-Path $ProjectRoot "EmptyX.Downloader.psd1"
-
-# Import Module Forcefully
-Import-Module $ModulePath -Force
+BeforeAll {
+    $Here = $PSScriptRoot
+    $ProjectRoot = Split-Path $Here -Parent
+    $ModulePath = Join-Path $ProjectRoot "EmptyX.Downloader.psd1"
+    Import-Module $ModulePath -Force
+}
 
 Describe "EmptyX.Downloader Feature Suite" {
 
-    # 1. Configuration Feature
     Context "Configuration System" {
         It "Should load configuration" {
             $Config = Get-DLConfig
-            $Config | Should Not BeNullOrEmpty
-            # Check that BatchSize key exists (value may vary per user config)
-            $Config.ContainsKey("BatchSize") | Should Be $true
+            $Config | Should -Not -BeNullOrEmpty
+            $Config.ContainsKey("BatchSize") | Should -BeTrue
         }
 
-        It "Should persist configuration changes" {
-             # Backup old value
-             $Old = Get-DLConfig -Key "RequestDelay"
-
-             # Set new
-             Set-DLConfig -Key "RequestDelay" -Value 99
-             $New = Get-DLConfig -Key "RequestDelay"
-             $New | Should Be 99
-
-             # Restore
-             Set-DLConfig -Key "RequestDelay" -Value $Old
+        It "Should persist configuration changes in isolated path" {
+            InModuleScope "EmptyX.Downloader" {
+                $OrigPath = $Script:DLConfigPath
+                $OrigCfg = $Script:DLConfig
+                try {
+                    $Script:DLConfigPath = Join-Path $TestDrive "dl_feature_config.json"
+                    $Script:DLConfig = $null
+                    Initialize-DLConfig -Force
+                    Set-DLConfig -Key "RequestDelay" -Value 15
+                    $New = Get-DLConfig -Key "RequestDelay"
+                    $New | Should -Be 15
+                }
+                finally {
+                    $Script:DLConfigPath = $OrigPath
+                    $Script:DLConfig = $OrigCfg
+                }
+            }
         }
     }
 
-    # 2. Safety Feature
     Context "Safety System (Public API)" {
         It "Should report status for Instagram" {
-            $Status = Get-SafetyStatus -Platform "Instagram"
-            $Status.Status | Should Not BeNullOrEmpty
+            InModuleScope "EmptyX.Downloader" {
+                Mock Get-SafetyPath { return "$TestDrive/feature_safety.json" }
+                $Status = Get-SafetyStatus -Platform "Instagram"
+                $Status.Status | Should -Not -BeNullOrEmpty
+            }
         }
 
         It "Should accept a new strike and block" {
-            New-SafetyStrike -Platform "Instagram" -Type "SoftBan" -Reason "FeatureTest"
+            InModuleScope "EmptyX.Downloader" {
+                Mock Get-SafetyPath { return "$TestDrive/feature_safety2.json" }
+                Mock Write-SereneLog {}
+                New-SafetyStrike -Platform "Instagram" -Type "SoftBan" -Reason "FeatureTest"
 
-            $Status = Get-SafetyStatus -Platform "Instagram"
-            $Status.IsBlocked | Should Be $true
+                $Status = Get-SafetyStatus -Platform "Instagram"
+                $Status.IsBlocked | Should -BeTrue
 
-            # Clean up
-            Reset-SafetyStatus -Platform "Instagram"
-            $Clean = Get-SafetyStatus -Platform "Instagram"
-            $Clean.IsBlocked | Should Be $false
+                Reset-SafetyStatus -Platform "Instagram"
+                $Clean = Get-SafetyStatus -Platform "Instagram"
+                $Clean.IsBlocked | Should -BeFalse
+            }
         }
     }
 
-    # 3. Instagram Engine Registry
     Context "Engine Registry" {
-        It "Should register 'Instagram' engine" {
-            if (Get-Command Get-DLEngines -ErrorAction SilentlyContinue) {
-                $Engines = Get-DLEngines
-                $Engines.Name -contains "Instagram" | Should Be $true
-            }
+        It "Should register 'Instagram', 'MissAV', and 'LeakGallery' engines" {
+            $Engines = Get-DLEngines
+            $Engines.Name | Should -Contain "Instagram"
+            $Engines.Name | Should -Contain "MissAV"
+            $Engines.Name | Should -Contain "LeakGallery"
         }
     }
 }

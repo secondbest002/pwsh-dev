@@ -13,7 +13,11 @@ param()
 # SCRIPT-LEVEL STATE
 # ─────────────────────────────────────────────────────────────────────────────
 $Script:DLHistory = [System.Collections.Generic.List[PSCustomObject]]::new()
-$Script:DLHistoryIndex = @{}  # VideoId -> History record for O(1) lookup
+$Script:DLHistoryIndex = @{}  # Platform:VideoId -> History record for O(1) lookup
+$Script:DLHistoryLoaded = $false
+$Script:DLHistoryLastWriteUtc = $null
+$Script:DLHistoryLastLength = $null
+$Script:DLHistoryLoadedPath = $null
 
 # ─────────────────────────────────────────────────────────────────────────────
 # PRIVATE FUNCTIONS
@@ -26,10 +30,61 @@ function Get-DLHistoryPath {
     return Get-DLConfig -Key "HistoryPath"
 }
 
+function Get-DLHistoryRecordKey {
+    <#
+    .SYNOPSIS
+        Resolves canonical Platform:Identifier lookup key for a history record.
+    #>
+    param($Record)
+
+    if (-not $Record -or -not $Record.Platform) {
+        return $null
+    }
+
+    $Identifier = if ($Record.VideoId) {
+        [string]$Record.VideoId
+    }
+    elseif ($Record.Account) {
+        [string]$Record.Account
+    }
+    else {
+        $null
+    }
+
+    if ([string]::IsNullOrWhiteSpace($Identifier)) {
+        return $null
+    }
+
+    return "$($Record.Platform):$Identifier"
+}
+
+function Update-DLHistoryDiskStamp {
+    <#
+    .SYNOPSIS
+        Captures current history.json LastWriteTimeUtc and Length to detect external writes.
+    #>
+    param([string]$HistoryPath)
+
+    $Script:DLHistoryLoaded = $true
+    $Script:DLHistoryLoadedPath = $HistoryPath
+
+    if ($HistoryPath -and (Test-Path -LiteralPath $HistoryPath -PathType Leaf)) {
+        $Info = Get-Item -LiteralPath $HistoryPath -ErrorAction SilentlyContinue
+        if ($Info) {
+            $Script:DLHistoryLastWriteUtc = $Info.LastWriteTimeUtc
+            $Script:DLHistoryLastLength = $Info.Length
+            return
+        }
+    }
+
+    $Script:DLHistoryLastWriteUtc = $null
+    $Script:DLHistoryLastLength = $null
+}
+
 function Save-DLHistoryInternal {
     <#
     .SYNOPSIS
-        Persists history to disk.
+        Persists history to disk as a JSON array and refreshes disk timestamp state.
     #>
     $HistoryPath = Get-DLHistoryPath
     $HistoryDir = Split-Path $HistoryPath -Parent
@@ -38,7 +93,10 @@ function Save-DLHistoryInternal {
         New-Item -Path $HistoryDir -ItemType Directory -Force | Out-Null
     }
 
-    $Script:DLHistory | ConvertTo-Json -Depth 10 | Set-Content -Path $HistoryPath -Encoding UTF8
+    # Always serialize as a JSON array ([], [{...}], ...) so Python json.load sees a list
+    $Payload = ConvertTo-Json -InputObject @($Script:DLHistory.ToArray()) -Depth 10
+    Set-Content -Path $HistoryPath -Value $Payload -Encoding UTF8
+    Update-DLHistoryDiskStamp -HistoryPath $HistoryPath
 }
 
 function Restore-DLHistoryInternal {
@@ -49,13 +107,17 @@ function Restore-DLHistoryInternal {
     $HistoryPath = Get-DLHistoryPath
     $Result = [System.Collections.Generic.List[PSCustomObject]]::new()
 
-    if (Test-Path $HistoryPath) {
+    if ($HistoryPath -and (Test-Path -LiteralPath $HistoryPath -PathType Leaf)) {
         try {
-            $Loaded = Get-Content -Path $HistoryPath -Raw | ConvertFrom-Json
-            # Ensure we return a List, not a fixed-size array
-            if ($null -ne $Loaded) {
-                foreach ($Item in @($Loaded)) {
-                    $Result.Add($Item)
+            $Raw = Get-Content -LiteralPath $HistoryPath -Raw -Encoding UTF8
+            if (-not [string]::IsNullOrWhiteSpace($Raw)) {
+                $Loaded = $Raw | ConvertFrom-Json
+                if ($null -ne $Loaded) {
+                    foreach ($Item in @($Loaded)) {
+                        if ($null -ne $Item) {
+                            $Result.Add($Item)
+                        }
+                    }
                 }
             }
         }
@@ -64,7 +126,8 @@ function Restore-DLHistoryInternal {
         }
     }
 
-    return $Result
+    Update-DLHistoryDiskStamp -HistoryPath $HistoryPath
+    return ,$Result
 }
 
 function Build-DLHistoryIndex {
@@ -74,8 +137,57 @@ function Build-DLHistoryIndex {
     #>
     $Script:DLHistoryIndex = @{}
     foreach ($Record in $Script:DLHistory) {
-        $Key = "$($Record.Platform):$($Record.VideoId)"
+        $Key = Get-DLHistoryRecordKey -Record $Record
+        if (-not $Key) {
+            continue
+        }
+        $Existing = $Script:DLHistoryIndex[$Key]
+        $HasSuccessProp = $null -ne $Record.PSObject.Properties['Success']
+        if ($null -ne $Existing -and $HasSuccessProp -and $Record.Success -eq $false) {
+            # Do not let an explicit failure overwrite an earlier non-failing entry in the index
+            $ExistingProp = $Existing.PSObject.Properties['Success']
+            if ($null -eq $ExistingProp -or $Existing.Success -eq $true) {
+                continue
+            }
+        }
         $Script:DLHistoryIndex[$Key] = $Record
+    }
+}
+
+function Sync-DLHistory {
+    <#
+    .SYNOPSIS
+        Reloads history.json from disk when not yet loaded or when file LastWriteTimeUtc/size changed.
+    #>
+    $HistoryPath = Get-DLHistoryPath
+    $Exists = [bool]($HistoryPath -and (Test-Path -LiteralPath $HistoryPath -PathType Leaf))
+
+    if (-not $Script:DLHistoryLoaded -or ($Script:DLHistoryLoadedPath -ne $HistoryPath)) {
+        if (Get-DLConfig -Key "EnableHistory") {
+            Initialize-DLHistory
+            return
+        }
+        $Script:DLHistory = Restore-DLHistoryInternal
+        Build-DLHistoryIndex
+        return
+    }
+
+    if ($Exists) {
+        $Info = Get-Item -LiteralPath $HistoryPath -ErrorAction SilentlyContinue
+        if ($Info -and (
+                $null -eq $Script:DLHistoryLastWriteUtc -or
+                $Info.LastWriteTimeUtc -ne $Script:DLHistoryLastWriteUtc -or
+                $Info.Length -ne $Script:DLHistoryLastLength
+            )) {
+            $Script:DLHistory = Restore-DLHistoryInternal
+            Build-DLHistoryIndex
+        }
+    }
+    elseif ($null -ne $Script:DLHistoryLastWriteUtc) {
+        # File was removed externally after previous load
+        $Script:DLHistory = [System.Collections.Generic.List[PSCustomObject]]::new()
+        $Script:DLHistoryIndex = @{}
+        Update-DLHistoryDiskStamp -HistoryPath $HistoryPath
     }
 }
 
@@ -88,7 +200,7 @@ function Initialize-DLHistory {
         Initializes the history system.
     .DESCRIPTION
         Loads history from disk and builds the lookup index.
-        Called automatically when module loads.
+        Executed lazily on first history command invocation.
     #>
     if (-not (Get-DLConfig -Key "EnableHistory")) {
         Write-Verbose "[History] History tracking is disabled."
@@ -103,10 +215,16 @@ function Initialize-DLHistory {
     $Cutoff = (Get-Date).AddDays(-$MaxAge)
     $Before = $Script:DLHistory.Count
 
-    # Filter to a new List (keep as List[PSCustomObject], not array)
     $FilteredList = [System.Collections.Generic.List[PSCustomObject]]::new()
     foreach ($Item in $Script:DLHistory) {
-        if ([datetime]$Item.DownloadedAt -gt $Cutoff) {
+        $Keep = $true
+        if ($Item.DownloadedAt) {
+            $ParsedDate = [datetime]::MinValue
+            if ([datetime]::TryParse([string]$Item.DownloadedAt, [ref]$ParsedDate)) {
+                $Keep = ($ParsedDate -gt $Cutoff)
+            }
+        }
+        if ($Keep) {
             $FilteredList.Add($Item)
         }
     }
@@ -124,14 +242,14 @@ function Test-DLHistoryExists {
     .SYNOPSIS
         Checks if a video has been downloaded before.
     .DESCRIPTION
-        Uses O(1) index lookup to check for existing downloads.
-        Returns the existing record if found, $null otherwise.
+        Synchronizes with disk on LastWriteTimeUtc change and uses O(1) index lookup
+        to check for existing downloads. Returns the existing record if found, $null otherwise.
     .PARAMETER Platform
-        Platform name (e.g., "YouTube", "Instagram").
+        Platform name (e.g., "Instagram", "MissAV", "LeakGallery").
     .PARAMETER VideoId
-        Platform-specific video identifier.
+        Platform-specific video or account identifier.
     .EXAMPLE
-        Test-DLHistoryExists -Platform "YouTube" -VideoId "dQw4w9WgXcQ"
+        Test-DLHistoryExists -Platform "Instagram" -VideoId "abc123"
     #>
     [CmdletBinding()]
     param(
@@ -146,6 +264,8 @@ function Test-DLHistoryExists {
         return $null
     }
 
+    Sync-DLHistory
+
     $Key = "$Platform`:$VideoId"
     if ($Script:DLHistoryIndex.ContainsKey($Key)) {
         return $Script:DLHistoryIndex[$Key]
@@ -159,9 +279,10 @@ function Add-DLHistoryRecord {
     .SYNOPSIS
         Adds a download record to history.
     .DESCRIPTION
-        Records a successful download with metadata for future deduplication.
+        Synchronizes with disk before appending so external writes (e.g., from Python)
+        are preserved, then persists the updated history array.
     .PARAMETER Platform
-        Platform name (e.g., "YouTube").
+        Platform name (e.g., "Instagram", "MissAV", "LeakGallery").
     .PARAMETER VideoId
         Platform-specific video identifier.
     .PARAMETER Url
@@ -197,6 +318,8 @@ function Add-DLHistoryRecord {
         return
     }
 
+    Sync-DLHistory
+
     # Compute file hash if file exists (not directory)
     $FileHash = $null
     if ((Test-Path $FilePath) -and -not (Test-Path $FilePath -PathType Container)) {
@@ -220,17 +343,21 @@ function Add-DLHistoryRecord {
         Metadata     = $Metadata
     }
 
-    # Add to history
+    if (-not ($Script:DLHistory -is [System.Collections.Generic.List[PSCustomObject]])) {
+        $List = [System.Collections.Generic.List[PSCustomObject]]::new()
+        foreach ($ExistingItem in @($Script:DLHistory)) {
+            if ($null -ne $ExistingItem) { $List.Add($ExistingItem) }
+        }
+        $Script:DLHistory = $List
+    }
+
     $Script:DLHistory.Add($Record)
 
-    # Update index
     $Key = "$Platform`:$VideoId"
     $Script:DLHistoryIndex[$Key] = $Record
 
-    # Persist
     Save-DLHistoryInternal
 
-    # Return silently (don't output to console by default)
     Write-Output $Record
 }
 
@@ -239,9 +366,10 @@ function Get-DLHistory {
     .SYNOPSIS
         Retrieves download history records.
     .DESCRIPTION
-        Returns download history with optional filtering by platform, date range, or search term.
+        Synchronizes with disk if history.json changed and returns download history
+        with optional filtering by platform, date range, or search term.
     .PARAMETER Platform
-        Filter by platform (YouTube, Instagram, etc.).
+        Filter by platform (Instagram, MissAV, LeakGallery).
     .PARAMETER Search
         Search term to match against titles.
     .PARAMETER Last
@@ -250,18 +378,15 @@ function Get-DLHistory {
         Return records since this date.
     .EXAMPLE
         Get-DLHistory
-        # Returns all history
     .EXAMPLE
-        Get-DLHistory -Platform "YouTube" -Last 10
-        # Returns last 10 YouTube downloads
+        Get-DLHistory -Platform "MissAV" -Last 10
     .EXAMPLE
         Get-DLHistory -Search "music" -Since (Get-Date).AddDays(-7)
-        # Returns items with "music" in title from last week
     #>
     [CmdletBinding()]
     [Alias("dlh")]
     param(
-        [ValidateSet("YouTube", "Instagram", "TikTok", "Twitter", "Twitch", "Reddit", "Bilibili")]
+        [ValidateSet("Instagram", "MissAV", "LeakGallery")]
         [string]$Platform,
 
         [string]$Search,
@@ -270,6 +395,8 @@ function Get-DLHistory {
 
         [datetime]$Since
     )
+
+    Sync-DLHistory
 
     $Results = $Script:DLHistory
 
@@ -282,19 +409,24 @@ function Get-DLHistory {
     }
 
     if ($Since) {
-        $Results = $Results | Where-Object { [datetime]$_.DownloadedAt -ge $Since }
+        $Results = $Results | Where-Object {
+            $Dt = [datetime]::MinValue
+            $_.DownloadedAt -and [datetime]::TryParse([string]$_.DownloadedAt, [ref]$Dt) -and ($Dt -ge $Since)
+        }
     }
 
-    # Sort by date descending (most recent first)
-    $Results = $Results | Sort-Object { [datetime]$_.DownloadedAt } -Descending
+    $Results = $Results | Sort-Object {
+        $Dt = [datetime]::MinValue
+        if ($_.DownloadedAt -and [datetime]::TryParse([string]$_.DownloadedAt, [ref]$Dt)) { $Dt } else { [datetime]::MinValue }
+    } -Descending
 
     if ($Last -and $Last -gt 0) {
         $Results = $Results | Select-Object -First $Last
     }
 
-    # Display with EXVS visuals
-    if ($Results -and $Results.Count -gt 0) {
-        Write-DLHistoryCard -Items @($Results) -Total $Script:DLHistory.Count
+    # Display compact summary table in host without altering pipeline return
+    if ($Results -and @($Results).Count -gt 0) {
+        ($Results | Select-Object -First 10 Platform, VideoId, Title, DownloadedAt | Format-Table -AutoSize | Out-String).TrimEnd() | Out-Host
     }
 
     return $Results
@@ -305,7 +437,8 @@ function Clear-DLHistory {
     .SYNOPSIS
         Clears download history.
     .DESCRIPTION
-        Removes history records. Can clear all or filter by platform/date.
+        Synchronizes with disk first and removes matching history records.
+        Can clear all or filter by platform/date.
     .PARAMETER Platform
         Clear only records for this platform.
     .PARAMETER Before
@@ -314,14 +447,12 @@ function Clear-DLHistory {
         Skip confirmation prompt.
     .EXAMPLE
         Clear-DLHistory -Force
-        # Clears all history
     .EXAMPLE
-        Clear-DLHistory -Platform "YouTube" -Before (Get-Date).AddMonths(-6)
-        # Clears YouTube records older than 6 months
+        Clear-DLHistory -Platform "MissAV" -Before (Get-Date).AddMonths(-6)
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
-        [ValidateSet("YouTube", "Instagram", "TikTok", "Twitter", "Twitch", "Reddit", "Bilibili")]
+        [ValidateSet("Instagram", "MissAV", "LeakGallery")]
         [string]$Platform,
 
         [datetime]$Before,
@@ -329,14 +460,19 @@ function Clear-DLHistory {
         [switch]$Force
     )
 
-    $ToRemove = $Script:DLHistory
+    Sync-DLHistory
+
+    $ToRemove = @($Script:DLHistory)
 
     if ($Platform) {
-        $ToRemove = $ToRemove | Where-Object { $_.Platform -eq $Platform }
+        $ToRemove = @($ToRemove | Where-Object { $_.Platform -eq $Platform })
     }
 
     if ($Before) {
-        $ToRemove = $ToRemove | Where-Object { [datetime]$_.DownloadedAt -lt $Before }
+        $ToRemove = @($ToRemove | Where-Object {
+            $Dt = [datetime]::MinValue
+            $_.DownloadedAt -and [datetime]::TryParse([string]$_.DownloadedAt, [ref]$Dt) -and ($Dt -lt $Before)
+        })
     }
 
     $Count = $ToRemove.Count
@@ -353,10 +489,9 @@ function Clear-DLHistory {
     )
 
     if ($Confirmed) {
-        $IdsToRemove = $ToRemove | ForEach-Object { $_.Id }
         $NewList = [System.Collections.Generic.List[PSCustomObject]]::new()
         foreach ($Item in $Script:DLHistory) {
-            if ($Item.Id -notin $IdsToRemove) {
+            if ($Item -notin $ToRemove) {
                 $NewList.Add($Item)
             }
         }
@@ -373,7 +508,7 @@ function Remove-DLHistoryItem {
     .SYNOPSIS
         Removes a specific item from history.
     .DESCRIPTION
-        Removes a single history record by ID or by Platform+VideoId.
+        Synchronizes with disk first and removes a single history record by ID or by Platform+VideoId.
     .PARAMETER Id
         History record ID to remove.
     .PARAMETER Platform
@@ -383,7 +518,7 @@ function Remove-DLHistoryItem {
     .EXAMPLE
         Remove-DLHistoryItem -Id "abc-123-def"
     .EXAMPLE
-        Remove-DLHistoryItem -Platform "YouTube" -VideoId "dQw4w9WgXcQ"
+        Remove-DLHistoryItem -Platform "MissAV" -VideoId "SSIS-123"
     #>
     [CmdletBinding()]
     param(
@@ -397,6 +532,8 @@ function Remove-DLHistoryItem {
         [string]$VideoId
     )
 
+    Sync-DLHistory
+
     if ($PSCmdlet.ParameterSetName -eq "ById") {
         $NewList = [System.Collections.Generic.List[PSCustomObject]]::new()
         foreach ($Item in $Script:DLHistory) {
@@ -409,7 +546,10 @@ function Remove-DLHistoryItem {
         $Script:DLHistoryIndex.Remove($Key)
         $NewList = [System.Collections.Generic.List[PSCustomObject]]::new()
         foreach ($Item in $Script:DLHistory) {
-            if (-not ($Item.Platform -eq $Platform -and $Item.VideoId -eq $VideoId)) { $NewList.Add($Item) }
+            $MatchesId = ($Item.VideoId -eq $VideoId) -or (-not $Item.VideoId -and $Item.Account -eq $VideoId)
+            if (-not ($Item.Platform -eq $Platform -and $MatchesId)) {
+                $NewList.Add($Item)
+            }
         }
         $Script:DLHistory = $NewList
     }

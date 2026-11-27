@@ -1,6 +1,6 @@
 ﻿# ╔══════════════════════════════════════════════════════════════════════════════╗
 # ║  IGHarvest.ps1 :: Bulk Instagram Profile Downloader                          ║
-# ║  Fetch followings → fzf multi-select → Download all selected                 ║
+# ║  Fetch followings -> fzf multi-select -> Download all selected               ║
 # ╚══════════════════════════════════════════════════════════════════════════════╝
 
 # PSScriptAnalyzer Suppression: Uses Write-Host for user feedback
@@ -9,6 +9,62 @@
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '')]
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '')]
 param()
+
+function Get-IGDownloadedAccountSet {
+    <#
+    .SYNOPSIS
+        Builds a case-insensitive set of successfully downloaded Instagram account/video IDs.
+    #>
+    [CmdletBinding()]
+    param([object[]]$Records)
+
+    $DownloadedSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($Rec in @($Records)) {
+        if (-not $Rec -or $Rec.Platform -ne 'Instagram') {
+            continue
+        }
+
+        # Strict Success=true filter; backward-compatible when legacy records omit Success
+        $HasSuccessProp = $false
+        if ($Rec -is [hashtable]) {
+            $HasSuccessProp = $Rec.ContainsKey('Success')
+        }
+        elseif ($null -ne $Rec.PSObject.Properties['Success']) {
+            $HasSuccessProp = $true
+        }
+        if ($HasSuccessProp -and $Rec.Success -ne $true) {
+            continue
+        }
+
+        foreach ($Candidate in @($Rec.VideoId, $Rec.Account)) {
+            if ($Candidate) {
+                $Clean = ([string]$Candidate).Trim().TrimStart('@')
+                if ($Clean) {
+                    $null = $DownloadedSet.Add($Clean)
+                }
+            }
+        }
+    }
+    return $DownloadedSet
+}
+
+function Test-IGFzfAvailable {
+    <#
+    .SYNOPSIS
+        Checks whether fzf is available on PATH.
+    #>
+    return ($null -ne (Get-Command fzf -ErrorAction SilentlyContinue))
+}
+
+function Invoke-IGFzfSelection {
+    <#
+    .SYNOPSIS
+        Opens interactive fzf multi-select for Instagram accounts.
+    #>
+    param([string[]]$Accounts)
+    return ($Accounts | fzf -m --prompt "Select accounts: ")
+}
+
 # ─────────────────────────────────────────────────────────────────────────────
 # GET-IGFOLLOWINGS :: Fetch accounts a user follows
 # ─────────────────────────────────────────────────────────────────────────────
@@ -17,8 +73,9 @@ function Get-IGFollowings {
     .SYNOPSIS
         Fetches the list of accounts an Instagram user follows.
     .DESCRIPTION
-        Uses instaloader to retrieve the following list. Requires authentication
-        for private accounts. Results are cached locally for 24 hours.
+        Uses instaloader to retrieve the following list. Supports Netscape cookies.txt,
+        browser cookie extraction (--browser-cookies), and legacy instaloader sessions.
+        Results are cached locally for 24 hours.
     .PARAMETER Username
         Instagram username to get followings from.
     .PARAMETER Refresh
@@ -62,7 +119,10 @@ function Get-IGFollowings {
     }
 
     # Call Python helper
-    $HelperPath = Join-Path $Script:DLModuleRoot "Helpers\ig_followings.py"
+    $HelperPath = Join-Path $Script:DLModuleRoot "Private\Resources\Python\ig_followings.py"
+    if (-not (Test-Path $HelperPath)) {
+        $HelperPath = Join-Path $Script:DLModuleRoot "Helpers\ig_followings.py"
+    }
 
     if (-not (Test-Path $HelperPath)) {
         Write-Error "[IGFollowings] Python helper not found: $HelperPath"
@@ -71,45 +131,64 @@ function Get-IGFollowings {
 
     Write-Host "Fetching followings for @$Username..." -ForegroundColor Cyan
 
-    $ArgList = @($HelperPath, $Username, "--json")
+    $ArgList = [System.Collections.Generic.List[string]]::new()
+    $ArgList.Add($HelperPath)
+    $ArgList.Add($Username)
+    $ArgList.Add("--json")
 
-    # Resolve Auth (Cookies > Session)
+    # Resolve Auth using canonical precedence: Cookies > Browser > Legacy Session
     $CookiePath = Get-DLConfig -Key "InstagramCookiePath"
+    $Browser = Get-DLConfig -Key "InstagramBrowser"
     $SessionUser = Get-DLConfig -Key "LastRegisteredIGUser"
 
-    if ($CookiePath -and (Test-Path $CookiePath)) {
-        $ArgList += @("--cookies", $CookiePath)
+    if ($CookiePath -and (Test-Path $CookiePath -PathType Leaf)) {
+        $ArgList.Add("--cookies")
+        $ArgList.Add($CookiePath)
         Write-Verbose "[IGFollowings] Using cookies: $CookiePath"
+    }
+    elseif ($Browser) {
+        if ($CookiePath) {
+            Write-Verbose "[IGFollowings] Configured InstagramCookiePath not found ($CookiePath); falling back to InstagramBrowser '$Browser'."
+        }
+        $ArgList.Add("--browser-cookies")
+        $ArgList.Add($Browser)
+        Write-Verbose "[IGFollowings] Using browser cookies: $Browser"
     }
     elseif ($SessionUser) {
         $SessionPath = Join-Path $env:LOCALAPPDATA "Instaloader\session-$SessionUser"
         if (Test-Path $SessionPath) {
             Write-Verbose "[IGFollowings] Using session: $SessionUser"
-            $ArgList += @("--session", $SessionPath)
+            $ArgList.Add("--session")
+            $ArgList.Add($SessionPath)
         }
         else {
             Write-Warning "[IGFollowings] Session file for '$SessionUser' not found at $SessionPath."
         }
     }
+    else {
+        Write-Warning "[IGFollowings] No Instagram authentication configured. Run: Set-IGAuth -Browser firefox (or Set-IGAuth -CookiePath <path>)."
+    }
 
     # Throttling
     $Delay = Get-DLConfig -Key "RequestDelay"
     if ($Delay -gt 0) {
-        $ArgList += @("--delay", $Delay)
+        $ArgList.Add("--delay")
+        $ArgList.Add([string]$Delay)
     }
 
     if ($Limit -gt 0) {
-        $ArgList += @("--limit", $Limit)
+        $ArgList.Add("--limit")
+        $ArgList.Add([string]$Limit)
     }
 
     try {
-        $Output = & python @ArgList 2>&1
+        $Output = Invoke-DLPython -ArgumentList $ArgList.ToArray() 2>&1
 
         # Debug: Dump output to verbose
         $Output | ForEach-Object { Write-Verbose "[Python] $_" }
 
         # Separate stderr (progress) from stdout (JSON)
-        $JsonOutput = $Output | Where-Object { $_ -is [string] -and $_.StartsWith('[') }
+        $JsonOutput = $Output | Where-Object { $_ -is [string] -and $_.TrimStart().StartsWith('[') }
 
         if ($JsonOutput) {
             $Followings = $JsonOutput | ConvertFrom-Json
@@ -118,19 +197,23 @@ function Get-IGFollowings {
             $Followings | ConvertTo-Json | Set-Content $CacheFile -Encoding UTF8
             @{
                 FetchedAt = (Get-Date).ToString("o")
-                Count     = $Followings.Count
+                Count     = @($Followings).Count
                 Username  = $Username
             } | ConvertTo-Json | Set-Content $CacheMetaFile -Encoding UTF8
 
-            Write-Host "Found $($Followings.Count) accounts" -ForegroundColor Green
+            Write-Host "Found $(@($Followings).Count) accounts" -ForegroundColor Green
             return $Followings
         }
         else {
-            if ($Output -match "Rate Limit/Soft Ban") {
+            $OutputText = ($Output | Out-String)
+            if ($OutputText -match "Rate Limit/Soft Ban") {
                 Write-Warning "Instagram Refused Connection (Soft Ban)"
             }
-            elseif ($Output -match "Login required") {
-                Write-Warning "Login required. Run: Initialize-IGSession -Username <your_user>"
+            elseif ($OutputText -match "database is locked|DPAPI|App-Bound|Failed to load browser cookies|No Instagram cookies extracted") {
+                Write-Warning "Failed extracting browser cookies. On Windows, prefer Firefox ('Set-IGAuth -Browser firefox') or export Netscape cookies.txt ('Set-IGAuth -CookiePath <path>')."
+            }
+            elseif ($OutputText -match "Login required") {
+                Write-Warning "Login required. Run: Set-IGAuth -Browser firefox (or Set-IGAuth -CookiePath <path>)"
             }
             else {
                 Write-Warning "No data returned from discovery helper."
@@ -159,18 +242,15 @@ function Get-IGHarvest {
     .PARAMETER Refresh
         Force refresh the followings cache.
     .PARAMETER SkipDownloaded
-        Filter out accounts that are already in download history.
+        Filter out accounts that are already successfully recorded in Instagram download history.
     .PARAMETER Cooldown
         Seconds to wait between downloads (default: 30).
     .EXAMPLE
         Get-IGHarvest esc.yudaa
-        # Opens fzf with all accounts @esc.yudaa follows
     .EXAMPLE
         Get-IGHarvest esc.yudaa -SkipDownloaded
-        # Only shows accounts not yet downloaded
     .EXAMPLE
         ig-harvest esc.yudaa -Cooldown 60
-        # Waits 60s between each download
     #>
     [CmdletBinding()]
     [Alias("ig-harvest", "igh")]
@@ -191,17 +271,17 @@ function Get-IGHarvest {
         [int]$Limit = 0
     )
 
-    # 0. Safety Check (Context B) - Priority #1
+    # 0. Safety Check - Priority #1
     if (Get-Command Get-SafetyStatus -ErrorAction SilentlyContinue) {
         $Safety = Get-SafetyStatus -Platform "Instagram"
         if ($Safety.IsBlocked) {
-            Write-Warning "󰈸󰈸 SAFETY BLOCK ACTIVE: $($Safety.Reason). Cooldown: $($Safety.EstimatedRecovery)"
+            Write-Warning "SAFETY BLOCK ACTIVE: $($Safety.Reason). Cooldown: $($Safety.EstimatedRecovery)"
             return
         }
     }
 
     # Check fzf is installed
-    if (-not (Get-Command fzf -ErrorAction SilentlyContinue)) {
+    if (-not (Test-IGFzfAvailable)) {
         Write-Error "fzf is not installed. Install with: scoop install fzf"
         return
     }
@@ -218,19 +298,15 @@ function Get-IGHarvest {
         Write-Host "Manual Mode: Discovery phase active..." -ForegroundColor Gray
         $RawText = Get-Clipboard -Raw
         if ($RawText) {
-            # Robust Multi-Stage Sanitization
             $Usernames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
             $Noise = @("https", "http", "www", "instagram", "com", "instagr", "am", "reels", "p", "explore", "stories", "direct", "accounts")
 
-            # 1. URL patterns
             [regex]::Matches($RawText, 'instagram\.com/(?:reels/|p/|stories/)?([a-zA-Z0-9._]{1,30})') | ForEach-Object {
                 if ($_.Groups[1].Value -notin $Noise) { $Usernames.Add($_.Groups[1].Value) | Out-Null }
             }
-            # 2. @ patterns
             [regex]::Matches($RawText, '@([a-zA-Z0-9._]{1,30})') | ForEach-Object {
                 $Usernames.Add($_.Groups[1].Value) | Out-Null
             }
-            # 3. Word-based extraction (fallback)
             $Words = $RawText -split '[\s,;''"()\[\]{}!]+'
             foreach ($Word in $Words) {
                 $Clean = $Word -replace '^@', ''
@@ -239,7 +315,7 @@ function Get-IGHarvest {
                 }
             }
 
-            $Followings = $Usernames | Sort-Object
+            $Followings = @($Usernames | Sort-Object)
 
             if ($Followings.Count -gt 0) {
                 Write-Host "Extracted $($Followings.Count) usernames from clipboard." -ForegroundColor Green
@@ -255,7 +331,7 @@ function Get-IGHarvest {
         }
     }
     elseif ($SourceAccount) {
-        $Followings = Get-IGFollowings -Username $SourceAccount -Refresh:$Refresh -Limit $Limit
+        $Followings = @(Get-IGFollowings -Username $SourceAccount -Refresh:$Refresh -Limit $Limit)
     }
     else {
         Write-Error "No input source. Specify -SourceAccount, -Manual (Clipboard), or -UserList."
@@ -268,11 +344,15 @@ function Get-IGHarvest {
         return
     }
 
-    # 2. Filter already downloaded (optional)
+    # 2. Filter already downloaded (strictly Platform=Instagram and Success=true)
     if ($SkipDownloaded) {
-        $Downloaded = @((Get-DLHistory -Platform Instagram -ErrorAction SilentlyContinue).VideoId)
+        $HistoryRecords = @(Get-DLHistory -Platform Instagram -ErrorAction SilentlyContinue)
+        $DownloadedSet = Get-IGDownloadedAccountSet -Records $HistoryRecords
         $OriginalCount = $Followings.Count
-        $Followings = $Followings | Where-Object { $_ -notin $Downloaded }
+        $Followings = @($Followings | Where-Object {
+            $CleanAccount = ([string]$_).Trim().TrimStart('@')
+            -not $DownloadedSet.Contains($CleanAccount)
+        })
         $Skipped = $OriginalCount - $Followings.Count
 
         if ($Skipped -gt 0) {
@@ -288,14 +368,13 @@ function Get-IGHarvest {
     # 3. FZF multi-select
     Write-Host "Opening FZF selection..." -ForegroundColor Gray
 
-    $Selected = $Followings | fzf -m --prompt "Select accounts: "
+    $Selected = Invoke-IGFzfSelection -Accounts $Followings
 
     if (-not $Selected) {
         Write-Host "No accounts selected. Operation cancelled." -ForegroundColor Gray
         return
     }
 
-    # Ensure $Selected is an array
     $Selected = @($Selected)
 
     Write-Host "Selected $($Selected.Count) account(s) for sequential harvest:" -ForegroundColor Green
@@ -311,7 +390,7 @@ function Get-IGHarvest {
     $SuccessCount = 0
     $FailedCount = 0
     $ConsecutiveErrors = 0
-    $DangerLevel = 0 # Track non-fatal warnings
+    $DangerLevel = 0
     $InEmergencyMode = $false
     $Total = $Selected.Count
     $FailedAccounts = @()
@@ -321,7 +400,6 @@ function Get-IGHarvest {
     foreach ($Account in $Selected) {
         $Idx = $SuccessCount + $FailedCount + 1
 
-        # Smart Awareness: Trigger Emergency Mode if connection feels "hot"
         if ($DangerLevel -ge 2 -and -not $InEmergencyMode) {
             $InEmergencyMode = $true
             Write-Warning "SMART AWARENESS: Danger detected. Activating Emergency Pacing."
@@ -331,13 +409,11 @@ function Get-IGHarvest {
         Write-Host "[$Idx/$Total] $StatusIcon Processing @$Account..." -ForegroundColor Gray
 
         try {
-            # Execute download via Public Facade
             $Result = Get-Instagram -Target $Account -PassThru -NoSort -EmergencyMode:$InEmergencyMode -ErrorAction Stop
 
             if ($Result.Success) {
                 $SuccessCount++
                 $ConsecutiveErrors = 0
-                # Slowly decrease danger level on success
                 if ($DangerLevel -gt 0) { $DangerLevel-- }
                 Write-Host "Successfully processed @$Account" -ForegroundColor Green
             }
@@ -345,18 +421,11 @@ function Get-IGHarvest {
                 $FailedCount++
                 $FailedAccounts += $Account
                 $ConsecutiveErrors++
-                $DangerLevel++ # Increase danger level on warning/failure
+                $DangerLevel++
 
-                $ErrorMsg = if ($Result.Posts.Error) { $Result.Posts.Error } else { "Unknown Failure" }
+                $ErrorMsg = if ($Result -and $null -ne $Result.ExitCode) { "ExitCode $($Result.ExitCode)" } else { "Unknown Failure" }
                 Write-Warning "   Failed @$Account`: $ErrorMsg"
 
-                # Immediate Trip for Rate Limits
-                if ($Result.Posts.ErrorType -eq "RateLimit" -or $ErrorMsg -match "429|rate.limit") {
-                    Write-Error "RATE LIMIT DETECTED. Stopping harvest to protect account."
-                    break
-                }
-
-                # Check consecutive errors
                 if ($ConsecutiveErrors -ge 3) {
                     Write-Error "CIRCUIT BREAKER TRIPPED! 3 consecutive failures. Stopping."
                     break
@@ -376,7 +445,6 @@ function Get-IGHarvest {
             }
         }
 
-        # Cooldown
         $MinS = if ($InEmergencyMode) { 60 } else { 10 }
         $MaxS = if ($InEmergencyMode) { 180 } else { 30 }
         $CooldownTime = Get-Random -Minimum $MinS -Maximum $MaxS
@@ -396,8 +464,3 @@ function Get-IGHarvest {
         }
     }
 }
-
-# ─────────────────────────────────────────────────────────────────────────────
-# INITIALIZE-IGSESSION :: Setup instaloader session
-# ─────────────────────────────────────────────────────────────────────────────
-

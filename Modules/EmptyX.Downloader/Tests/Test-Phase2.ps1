@@ -3,7 +3,7 @@
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '')]
 param()
 
-$ModulePath = "C:\Users\firda\Documents\PowerShell\Modules\EmptyX.Downloader"
+$ModulePath = Resolve-Path "$PSScriptRoot\.."
 Remove-Module EmptyX.Downloader -ErrorAction SilentlyContinue
 Import-Module $ModulePath -Force
 

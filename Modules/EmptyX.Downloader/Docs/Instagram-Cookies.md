@@ -1,36 +1,50 @@
-# Instagram Authentication Guide (Cookie Method)
+# Instagram Authentication Guide (Cookie & Browser Session)
 
-To avoid "Soft Bans" (401 Unauthorized), this module recommends using **Browser Cookies** instead of logging in directly with your username/password.
+To avoid unauthenticated `401 Unauthorized` or deprecated `/web/search/topsearch/` `404` failures, `EmptyX.Downloader` uses your authenticated Instagram session via either an exported Netscape `cookies.txt` file or direct browser profile extraction (`--cookies-from-browser`).
 
-## Why Cookies?
-When you log in with a browser, Instagram trusts that session. Exporting these cookies allows the script to "impersonate" your browser, significantly reducing the risk of being flagged as a bot.
+## Authentication Precedence
+`Get-Instagram`, `Get-IGAuth`, `Test-IGAuth`, and the Python core enforce one canonical 5-tier precedence order:
+1. Explicit CLI `-Cookies <path>` (fails fast with exit code `2` if the file is missing)
+2. Explicit CLI `-BrowserCookies <browser[:profile]>` (plus optional `-BrowserProfile <name>`)
+3. Saved `InstagramCookiePath` (via `Set-IGAuth -CookiePath`, if the file exists)
+4. Saved `InstagramBrowser` (via `Set-IGAuth -Browser` / `-BrowserProfile`)
+5. Anonymous mode (public posts/reels only, with pre-flight warning; `-Stories` and `-Highlights` fail fast)
 
-## Step-by-Step Guide
+## Option A: Exported Netscape `cookies.txt` (Recommended for Windows)
+Modern Windows Chromium browsers (`chrome`, `edge`, `brave`, `opera`, `vivaldi`; Chromium v127+) enforce SQLite file locks while running and App-Bound Encryption (DPAPI), which frequently prevents direct cookie extraction. Exporting a Netscape `cookies.txt` file avoids browser locks and DPAPI decryption errors entirely.
 
-### 1. Install a Cookie Exporter
-You need a browser extension to export cookies in **Netscape/Mozilla format**.
-- **Chrome/Edge**: [Get cookies.txt LOCALLY](https://chrome.google.com/webstore/detail/get-cookiestxt-locally/cclelndahbckbenkjhflccgomilekfcg)
-- **Firefox**: [Export Cookies](https://addons.mozilla.org/en-US/firefox/addon/export-cookies-txt/)
+1. Log in to [Instagram.com](https://www.instagram.com) in your browser.
+2. Export cookies for `instagram.com` in **Netscape/Mozilla format** (for example using *Get cookies.txt LOCALLY* on Chromium or *Export Cookies* on Firefox).
+3. Save the file to a secure path (e.g., `C:\Users\<You>\Documents\PowerShell\instagram_cookies.txt`).
+4. Register the cookie file with `Set-IGAuth` (`ig-auth`):
+   ```powershell
+   Set-IGAuth -CookiePath "C:\Path\To\instagram_cookies.txt"
+   ```
 
-### 2. Export Your Session
-1.  Log in to [Instagram.com](https://www.instagram.com) in your browser.
-2.  Open the extension.
-3.  Export the cookies for `instagram.com`.
-4.  Save the file as `instagram_cookies.txt` in a safe folder (e.g., `C:\Users\YourName\Documents\PowerShell`).
-
-### 3. Configure the Module
-Tell EmptyX.Downloader where to find your cookies.
-
+## Option B: Dedicated Firefox Profile (`--cookies-from-browser`)
+Firefox does not use Chromium's Windows App-Bound Encryption, making a dedicated Firefox profile reliable for direct browser extraction:
 ```powershell
-Set-DLConfig -Key "InstagramCookiePath" -Value "C:\Path\To\instagram_cookies.txt"
+Set-IGAuth -Browser firefox
+# Or target an isolated archival profile:
+Set-IGAuth -Browser firefox -BrowserProfile "ig-archive"
 ```
+If you still choose a Chromium browser (`Set-IGAuth -Browser chrome -BrowserProfile "Profile 2"`), close all browser processes before archiving or fall back to `cookies.txt`.
 
-### 4. Verify
-Run a simple download command. It should work without asking for login.
-
+## Verify Configuration & Pre-Flight Health Check
+Check active auth precedence and module `.venv` vs global PATH `gallery-dl` versions:
 ```powershell
-Get-Instagram -Target "instagram"
+Get-IGAuth   # alias: ig-status
+```
+Validate Netscape headers, `.instagram.com` cookies (`sessionid`, `ds_user_id`, `csrftoken`), expiry (`<= 7 days` warning or expired check), and Chromium lock hazards:
+```powershell
+Test-IGAuth  # alias: ig-check
+# Optional non-destructive live probe (--simulate --range 1-1):
+Test-IGAuth -Online
+```
+Keep module `.venv` tools (`gallery-dl`, `yt-dlp`, `instaloader`, `curl-cffi`) up to date:
+```powershell
+Update-DLTools  # alias: dl-update
 ```
 
 ## Security Note
-**Never share your `cookies.txt` file.** It contains your live session. Anyone with this file can access your account without a password.
+**Never share or commit your `cookies.txt` file.** It contains your live session tokens (`sessionid`, `csrftoken`, `ds_user_id`). Both `Test-IGAuth` output and diagnostic logs in `%APPDATA%\EmptyX\Downloader\logs\ig-YYYYMMDD.log` automatically redact cookie values and authorization headers.

@@ -72,16 +72,16 @@ function Get-IGOutputPath {
 function Initialize-IGSession {
     <#
     .SYNOPSIS
-        Setup Instagram session for authenticated access.
+        [DEPRECATED] Legacy Instagram session setup helper.
     .DESCRIPTION
-        Supports either Cookie-based auth (Recommended) or interactive Login (Legacy).
+        Deprecated in favor of Set-IGAuth / Get-IGAuth / Test-IGAuth.
+        Supports either Cookie-based auth or legacy interactive Instaloader login.
     .PARAMETER Username
-        Instagram username (For Login method).
+        Instagram username (For legacy Login method).
     .PARAMETER CookiePath
         Path to explicit cookies.txt file.
     #>
     [CmdletBinding(DefaultParameterSetName = "Login")]
-    [Alias("ig-login")]
     param(
         [Parameter(ParameterSetName = "Login", Mandatory, Position = 0)]
         [string]$Username,
@@ -90,15 +90,21 @@ function Initialize-IGSession {
         [string]$CookiePath
     )
 
+    Write-Warning "Initialize-IGSession is deprecated and no longer exported. Use 'Set-IGAuth -Browser firefox' or 'Set-IGAuth -CookiePath <path>' instead."
+
     if ($PSCmdlet.ParameterSetName -eq "Cookie") {
         if (-not (Test-Path $CookiePath)) {
             Write-Error "Cookie file not found at: $CookiePath"
             return
         }
 
-        # Save to config
-        Set-DLConfig -Key "InstagramCookiePath" -Value $CookiePath
-        Write-Host "󰄬 Cookie path saved. Utils will use this session." -ForegroundColor Cyan
+        if (Get-Command Set-IGAuth -ErrorAction SilentlyContinue) {
+            Set-IGAuth -CookiePath $CookiePath
+        }
+        else {
+            Set-DLConfig -Key "InstagramCookiePath" -Value $CookiePath
+            Set-DLConfig -Key "InstagramBrowser" -Value $null
+        }
     }
     else {
         # Legacy Login
@@ -106,7 +112,31 @@ function Initialize-IGSession {
         Write-Host "   You will be prompted for your password." -ForegroundColor Gray
         Write-Host "   󰀦  WARNING: Frequent logins may trigger Soft Ban. Use Cookies if possible." -ForegroundColor DarkYellow
 
-        & instaloader --login=$Username
+        $InstaloaderExe = $null
+        if ($Script:DLPythonPath) {
+            $VenvInstaloader = Join-Path (Split-Path $Script:DLPythonPath -Parent) "instaloader.exe"
+            if (Test-Path $VenvInstaloader) { $InstaloaderExe = $VenvInstaloader }
+        }
+        if (-not $InstaloaderExe) {
+            $Cmd = Get-Command instaloader -ErrorAction SilentlyContinue
+            if ($Cmd) { $InstaloaderExe = $Cmd.Source }
+        }
+
+        if ($InstaloaderExe) {
+            & $InstaloaderExe --login=$Username
+        }
+        elseif ($Script:DLPythonPath -and (Test-Path $Script:DLPythonPath)) {
+            & $Script:DLPythonPath -m instaloader --login=$Username
+        }
+        else {
+            Write-Error "instaloader is not available in PATH or Downloader .venv."
+            return
+        }
+
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "instaloader login exited with code $LASTEXITCODE."
+            return
+        }
 
         Write-Host ""
         Write-Host "󰄬 Session saved." -ForegroundColor Cyan

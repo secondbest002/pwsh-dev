@@ -1,93 +1,88 @@
-﻿@{
+@{
     # Module Identity
     RootModule        = 'EmptyX.Downloader.psm1'
-    ModuleVersion     = '1.1.0'
+    ModuleVersion     = '2.1.0'
     GUID              = 'a7b3c8d1-2e4f-5a6b-8c9d-0e1f2a3b4c5d'
     Author            = 'EmptyX'
     CompanyName       = 'EmptyX'
     Copyright         = '(c) 2026 EmptyX. All rights reserved.'
-    Description       = 'Enterprise-grade specialist media downloader with intelligent history, smart sorting, and persistent configuration.'
+    Description       = 'Specialist Media Archival & Acquisition System (Instagram, MissAV, LeakGallery) with session management, deduplication, and batch archiving.'
 
     # Requirements
     PowerShellVersion = '7.0'
-    # Optional dependencies (checked at runtime, not required)
-    # RequiredModules   = @(
-    #     'EmptyX.Core',
-    #     'EmptyX.Theme'
-    # )
 
-    # Module Components - using wildcard to let Export-ModuleMember control
+    # Module Components
     FunctionsToExport = @(
-        # YouTube
-        'Get-YouTube',
-        # Instagram
+        # Instagram Specialist Archival
         'Get-Instagram',
-        'Get-IGFollowings',
+        'Sync-Instagram',
+        'Set-IGAuth',
+        'Get-IGAuth',
+        'Test-IGAuth',
         'Get-IGHarvest',
-        'Initialize-IGSession',
-        'Sort-IGDownload',
-        # TikTok
-        'Get-TikTok',
-        'Sort-TikTokDownload',
-        # Config
+        'Get-IGFollowings',
+        'Move-IGDownload',
+        # Maintenance & Tooling
+        'Update-DLTools',
+        # MissAV Specialist Acquisition & Discovery
+        'Get-MissAV',
+        'Start-MissAV',
+        'Find-MissAV',
+        'Get-MissAVClipboard',
+        # LeakGallery Specialist Acquisition
+        'Get-LeakGallery',
+        # Config & Settings
         'Get-DLConfig',
         'Set-DLConfig',
-        # History
+        # History & Deduplication
         'Clear-DLHistory',
         'Get-DLHistory',
         'Remove-DLHistoryItem',
-        # Engines
+        # Engine Registry & Safety
         'Get-DLEngine',
         'Get-DLEngines',
-        # Queue
-        'Add-DLQueueItem',
-        'Clear-DLQueue',
-        'Get-DLQueue',
-        'Start-DLQueue',
-        'Stop-DLQueue',
-        # Resume
-        'Clear-DLPartial',
-        'Get-DLPartial',
-        'Resume-DLDownload',
-        # Safety
         'Get-SafetyStatus',
         'New-SafetyStrike',
-        'Reset-SafetyStatus',
-        # Watcher
-        'Add-DLSubscription',
-        'Get-DLSubscription',
-        'Invoke-DLWatch',
-        'Remove-DLSubscription'
+        'Reset-SafetyStatus'
     )
 
     CmdletsToExport   = @()
     VariablesToExport = @()
     AliasesToExport   = @(
-        'yt',         # Get-YouTube
-        'ig',         # Get-Instagram
-        'tt',         # Get-TikTok
-        'ig-harvest', # Get-IGHarvest
-        'igh',        # Get-IGHarvest
-        'ig-login',   # Initialize-IGSession
-        'dlh'         # Get-DLHistory
+        'ig',            # Get-Instagram
+        'ig-archive',    # Get-Instagram
+        'ig-sync',       # Sync-Instagram
+        'ig-auth',       # Set-IGAuth
+        'ig-login',      # Set-IGAuth
+        'ig-status',     # Get-IGAuth
+        'ig-check',      # Test-IGAuth
+        'ig-harvest',    # Get-IGHarvest
+        'igh',           # Get-IGHarvest
+        'Sort-IGDownload', # Move-IGDownload
+        'dl-update',     # Update-DLTools
+        'dlh',           # Get-DLHistory
+        'missav',        # Get-MissAV
+        'missav-tui',    # Start-MissAV
+        'missav-search', # Find-MissAV
+        'missav-clip',   # Get-MissAVClipboard
+        'leakgallery',   # Get-LeakGallery
+        'lg'             # Get-LeakGallery
     )
 
     # Metadata
     PrivateData       = @{
         PSData = @{
-            Tags         = @('Downloader', 'YouTube', 'Instagram', 'yt-dlp', 'gallery-dl', 'Media', 'EmptyX')
+            Tags         = @('Downloader', 'Instagram', 'MissAV', 'LeakGallery', 'Archival', 'gallery-dl', 'Media', 'EmptyX')
             LicenseUri   = ''
             ProjectUri   = ''
             ReleaseNotes = @'
-v1.1.0 - Instagram Support
-- Instagram bulk profile downloader via gallery-dl
-- Smart input detection (URL or username)
-- EXVS visual integration
-
-v1.0.0 - Initial Release
-- YouTube specialist with yt-dlp integration
-- Download history with deduplication
-- Smart sorting (ByDate, ByChannel, ByPlatform, ByFormat)
+v2.1.0 - Multi-Specialist Media Archiver (Instagram, MissAV, LeakGallery)
+- Dedicated Instagram profile, post, reel, story, and highlight archiving
+- MissAV HLS acquisition engine + Rich TUI browser & search
+- LeakGallery profile/media acquisition engine
+- Browser cookie auto-discovery (Chrome, Edge, Firefox, Brave, Opera)
+- Permanent SQLite deduplication archive to avoid redownloading media
+- Completely removed legacy YouTube and TikTok downloaders
 '@
         }
     }

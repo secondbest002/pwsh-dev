@@ -1,4 +1,4 @@
-# Tests/Unit/Safety.Tests.ps1
+﻿# Tests/Unit/Safety.Tests.ps1
 # ╔══════════════════════════════════════════════════════════════════════════════╗
 # ║  Safety Unit Tests (Pester 5)                                                ║
 # ╚══════════════════════════════════════════════════════════════════════════════╝
@@ -51,15 +51,15 @@ Describe "Safety :: New-SafetyStrike" {
     }
 
     It "Should create a safety file if none exists" {
-        New-SafetyStrike -Platform "YouTube" -Type "VelocityLimit" -Reason "Too Fast"
+        New-SafetyStrike -Platform "MissAV" -Type "VelocityLimit" -Reason "Too Fast"
         Test-Path "$TestDrive/safety.json" | Should -Be $true
     }
 
     It "Should set correct cooldown for VelocityLimit (1 hour)" {
-        New-SafetyStrike -Platform "YouTube" -Type "VelocityLimit"
+        New-SafetyStrike -Platform "MissAV" -Type "VelocityLimit"
         $State = Get-Content "$TestDrive/safety.json" | ConvertFrom-Json
         
-        $BlockedUntil = [datetime]$State.YouTube.BlockedUntil
+        $BlockedUntil = [datetime]$State.MissAV.BlockedUntil
         $Expected = (Get-Date).AddHours(1)
         
         # Allow 5 second variance

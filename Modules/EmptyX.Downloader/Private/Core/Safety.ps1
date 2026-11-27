@@ -60,7 +60,7 @@ function Get-SafetyStatus {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory, Position = 0)]
-        [ValidateSet("Instagram", "YouTube")]
+        [ValidateSet("Instagram", "MissAV", "LeakGallery")]
         [string]$Platform
     )
 
@@ -112,7 +112,7 @@ function New-SafetyStrike {
     [CmdletBinding(SupportsShouldProcess = $true)]
     param(
         [Parameter(Mandatory, Position = 0)]
-        [ValidateSet("Instagram", "YouTube")]
+        [ValidateSet("Instagram", "MissAV", "LeakGallery")]
         [string]$Platform,
 
         [Parameter(Mandatory)]
@@ -159,7 +159,7 @@ function Reset-SafetyStatus {
     [CmdletBinding(SupportsShouldProcess = $true)]
     param(
         [Parameter(Mandatory, Position = 0)]
-        [ValidateSet("Instagram", "YouTube")]
+        [ValidateSet("Instagram", "MissAV", "LeakGallery")]
         [string]$Platform
     )
 

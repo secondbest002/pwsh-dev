@@ -1,9 +1,9 @@
 ﻿# Tests/Manual-VerifyBulkHarvest.ps1
 # Verification script for the Instagram Bulk Harvest enhancement.
 
-Import-Module "c:\Users\firda\Documents\PowerShell\Modules\EmptyX.Downloader\EmptyX.Downloader.psd1" -Force
+Import-Module (Resolve-Path "$PSScriptRoot\..\EmptyX.Downloader.psd1") -Force
 
-$Source = "firdaus" # Replace with a known account or use target from history
+$Source = "instagram" # Replace with a target account
 $Limit = 5
 
 Write-Host "󰛉 Starting Manual Verification for Bulk Harvest..." -ForegroundColor Cyan

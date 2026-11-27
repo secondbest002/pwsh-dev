@@ -1,5 +1,5 @@
 ﻿# ╔══════════════════════════════════════════════════════════════════════════════╗
-# ║  Config.ps1 :: Persistent Configuration for EmptyX.Downloader                ║
+# ║  Config.ps1 :: Persistent Configuration for EmptyX.Downloader (Instagram)    ║
 # ╚══════════════════════════════════════════════════════════════════════════════╝
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -13,50 +13,39 @@ $Script:DLConfigPath = $null
 # ─────────────────────────────────────────────────────────────────────────────
 $Script:DLDefaultConfig = @{
     # Download location settings
-    DefaultPath          = "F:\Videos"
+    DefaultPath          = "E:\IDM"
+    InstagramPath        = "E:\IDM\IG"
+    InstagramArchivePath = "E:\IDM\IG\.archive\gallery_dl_archive.sqlite"
 
-    # Smart sorting pattern: ByDate, ByChannel, ByPlatform, ByFormat, Custom, Smart
-    SortPattern          = "Smart"
-    CustomPattern        = "{Year}\{Month}\{Title}.{ext}"
-
-    # Platform-Specific Paths (Smart Sorting)
-    YouTubePath          = "F:\Videos"
-    InstagramPath        = "F:\Instagram"
-    TikTokPath           = "F:\TikTok"
+    # Authentication Settings
+    InstagramCookiePath  = [System.IO.Path]::Combine($env:APPDATA, "EmptyX", "cookies.txt")
+    InstagramBrowser     = $null   # e.g., 'chrome', 'firefox', 'edge'
+    LastRegisteredIGUser = $null
 
     # History settings
     HistoryPath          = [System.IO.Path]::Combine($env:APPDATA, "EmptyX", "Downloader", "history.json")
     MaxHistoryAge        = 365
     EnableHistory        = $true
-    
-    # Download behavior
-    PromptOnDuplicate    = $true
-    DefaultQuality       = "best"
-    ExtractAudio         = $false
-    EmbedSubtitles       = $true
-    
-    # Performance
-    MaxConcurrent        = 3
-    RetryCount           = 3
-    RetryDelay           = 2
 
-    # State
-    LastRegisteredIGUser = $null
-    InstagramCookiePath  = "C:\Users\firda\Documents\PowerShell\Modules\EmptyX.Downloader\Cookies\Instagram\www.instagram.com_cookies.txt"
-    RequestDelay         = 5
+    # Sorting & Formatting
+    SortPattern          = "Smart"
+    CustomPattern        = "{Username}\{Category}\{Title}.{ext}"
 
-    # Batch Throttling
-    BatchSize            = 15
-    BatchSleep           = 300
+    # Anti-ban Pacing & Performance
+    RequestDelay         = 3
+    BatchSize            = 20
+    BatchSleep           = 60
+    MaxConcurrent        = 1
+    RetryCount           = 4
+    RetryDelay           = 3
 
-    # Watcher Settings
-    SubscriptionPath     = [System.IO.Path]::Combine($env:APPDATA, "EmptyX", "Downloader", "subscriptions.json")
+    # JAV Acquisition Settings
+    JAVStoragePath       = "E:\IDM\Videos"
+    JAVPreferredQuality  = "best"
+    JAVThreads           = 16
 
-    # TikTok Settings
-    TikTokCookiePath     = "C:\Users\firda\Documents\PowerShell\Modules\EmptyX.Downloader\Cookies\TikTok\tiktok.com_cookies.txt"
-
-    # YouTube Settings
-    YouTubeCookiePath    = "C:\Users\firda\Documents\PowerShell\Modules\EmptyX.Downloader\Cookies\YouTube\youtube_cookies.txt"
+    # LeakGallery Acquisition Settings
+    LeakGalleryPath      = "E:\IDM\LG"
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -110,7 +99,7 @@ function Restore-DLConfigInternal {
             return $Merged
         }
         catch {
-            Write-Warning "[Config] Failed to load config, using defaults: $_"
+            Write-Warning "[Config] Failed to load config from disk, using defaults: $_"
             return $Script:DLDefaultConfig.Clone()
         }
     }
@@ -126,58 +115,56 @@ function Initialize-DLConfig {
     .SYNOPSIS
         Initializes the configuration system.
     .DESCRIPTION
-        Loads configuration from disk or creates default configuration.
-        Called automatically when module loads.
+        Loads existing config or creates default config file if none exists.
+        Safe to call multiple times (idempotent).
     #>
-    $Script:DLConfig = Restore-DLConfigInternal
+    [CmdletBinding()]
+    param([switch]$Force)
 
-    # Ensure DefaultPath exists
-    $DefaultPath = $Script:DLConfig.DefaultPath
-    if (-not (Test-Path $DefaultPath)) {
-        try {
-            New-Item -Path $DefaultPath -ItemType Directory -Force | Out-Null
-            Write-Verbose "[Config] Created default download path: $DefaultPath"
-        }
-        catch {
-            Write-Warning "[Config] Could not create default path: $_"
-        }
+    if ($Script:DLConfig -and -not $Force) {
+        return
+    }
+
+    $ConfigPath = Get-DLConfigPath
+    if (-not (Test-Path $ConfigPath)) {
+        # First run: save defaults
+        Save-DLConfigInternal -Config $Script:DLDefaultConfig
+        $Script:DLConfig = $Script:DLDefaultConfig.Clone()
+        Write-Verbose "[Config] Initialized default configuration at $ConfigPath"
+    }
+    else {
+        $Script:DLConfig = Restore-DLConfigInternal
+        Write-Verbose "[Config] Loaded configuration from $ConfigPath"
     }
 }
 
 function Get-DLConfig {
     <#
     .SYNOPSIS
-        Gets downloader configuration values.
+        Retrieves downloader configuration.
     .DESCRIPTION
-        Returns the current configuration. If a specific key is provided,
-        returns only that value. Otherwise returns the entire config.
+        Returns the entire configuration hashtable or a specific key value.
     .PARAMETER Key
-        Optional. Specific configuration key to retrieve.
+        Optional key to retrieve a single setting.
     .EXAMPLE
         Get-DLConfig
-        # Returns entire configuration hashtable
+        # Returns all settings
     .EXAMPLE
         Get-DLConfig -Key "DefaultPath"
-        # Returns: "C:\Users\Name\Downloads\Media"
-    .EXAMPLE
-        Get-DLConfig -Key "SortPattern"
-        # Returns: "ByDate"
+        # Returns the default download path
     #>
     [CmdletBinding()]
     param(
         [Parameter(Position = 0)]
         [ValidateSet(
-            "DefaultPath", "SortPattern", "CustomPattern",
-            "YouTubePath", "InstagramPath", "TikTokPath",
+            "DefaultPath", "InstagramPath", "InstagramArchivePath",
+            "InstagramCookiePath", "InstagramBrowser", "LastRegisteredIGUser",
             "HistoryPath", "MaxHistoryAge", "EnableHistory",
-            "PromptOnDuplicate", "DefaultQuality", "ExtractAudio", "EmbedSubtitles",
+            "SortPattern", "CustomPattern",
+            "RequestDelay", "BatchSize", "BatchSleep",
             "MaxConcurrent", "RetryCount", "RetryDelay",
-            "LastRegisteredIGUser",
-            "InstagramCookiePath", "RequestDelay",
-            "BatchSize", "BatchSleep",
-            "SubscriptionPath",
-            "TikTokCookiePath",
-            "YouTubeCookiePath"
+            "JAVStoragePath", "JAVPreferredQuality", "JAVThreads",
+            "LeakGalleryPath"
         )]
         [string]$Key
     )
@@ -207,28 +194,23 @@ function Set-DLConfig {
     .PARAMETER Config
         Hashtable of multiple key-value pairs to set.
     .EXAMPLE
-        Set-DLConfig -Key "DefaultPath" -Value "D:\Videos"
+        Set-DLConfig -Key "InstagramPath" -Value "F:\Instagram"
     .EXAMPLE
-        Set-DLConfig -Key "SortPattern" -Value "ByChannel"
-    .EXAMPLE
-        Set-DLConfig -Config @{ DefaultPath = "D:\Videos"; SortPattern = "ByDate" }
+        Set-DLConfig -Key "InstagramBrowser" -Value "chrome"
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')]
     [CmdletBinding()]
     param(
         [Parameter(ParameterSetName = "Single", Position = 0)]
         [ValidateSet(
-            "DefaultPath", "SortPattern", "CustomPattern",
-            "YouTubePath", "InstagramPath", "TikTokPath",
+            "DefaultPath", "InstagramPath", "InstagramArchivePath",
+            "InstagramCookiePath", "InstagramBrowser", "LastRegisteredIGUser",
             "HistoryPath", "MaxHistoryAge", "EnableHistory",
-            "PromptOnDuplicate", "DefaultQuality", "ExtractAudio", "EmbedSubtitles",
+            "SortPattern", "CustomPattern",
+            "RequestDelay", "BatchSize", "BatchSleep",
             "MaxConcurrent", "RetryCount", "RetryDelay",
-            "LastRegisteredIGUser",
-            "InstagramCookiePath", "RequestDelay",
-            "BatchSize", "BatchSleep",
-            "SubscriptionPath",
-            "TikTokCookiePath",
-            "YouTubeCookiePath"
+            "JAVStoragePath", "JAVPreferredQuality", "JAVThreads",
+            "LeakGalleryPath"
         )]
         [string]$Key,
 
@@ -260,8 +242,8 @@ function Set-DLConfig {
     # Persist to disk
     Save-DLConfigInternal -Config $Script:DLConfig
 
-    # Notify via event bus if available
-    if (Get-Command Publish-EXEvent -ErrorAction SilentlyContinue) {
+    # Notify via event bus if already loaded in session (avoid PSModulePath scan)
+    if (Test-Path Function:\Publish-EXEvent) {
         Publish-EXEvent -EventName "DLConfigChanged" -Data @{
             Keys      = if ($Key) { @($Key) } else { $Config.Keys }
             Timestamp = Get-Date

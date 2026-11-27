@@ -1,7 +1,5 @@
 # PSScriptAnalyzer Suppression: Test script uses Write-Host for feedback
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '')]
-param()
-
 param([switch]$Verbose)
 
 $ModulePath = Resolve-Path "$PSScriptRoot\.."
@@ -18,11 +16,11 @@ catch {
 # DIAGNOSTIC: Try manual load if missing
 if (-not (Get-Command Sort-IGDownload -ErrorAction SilentlyContinue)) {
     Write-Host "Command missing. Attempting manual load of IGSorter.ps1..." -ForegroundColor Yellow
-    $SorterPath = "$ModulePath\Private\Engines\IGSorter.ps1"
+    $SorterPath = "$ModulePath\Private\Engines\Instagram\IGSorter.ps1"
     if (Test-Path $SorterPath) {
         try {
             . $SorterPath
-            if (Get-Command Sort-IGDownload -ErrorAction SilentlyContinue) {
+            if (Get-Command Move-IGDownload -ErrorAction SilentlyContinue) {
                 Write-Host "Manual load SUCCESS. The module loader loop is likely the culprit." -ForegroundColor Cyan
             }
             else {
@@ -39,7 +37,7 @@ if (-not (Get-Command Sort-IGDownload -ErrorAction SilentlyContinue)) {
 }
 
 
-$Commands = @('Sort-IGDownload', 'Get-Instagram')
+$Commands = @('Move-IGDownload', 'Sort-IGDownload', 'Get-Instagram', 'Get-MissAV', 'Get-LeakGallery')
 # Note: Get-IGSortReport is internal so Get-Command won't see it unless we look in module scope,
 # but testing Sort-IGDownload is a good proxy for IGSorter.ps1 being loaded.
 

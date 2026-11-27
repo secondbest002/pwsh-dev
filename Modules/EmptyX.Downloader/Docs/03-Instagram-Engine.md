@@ -1,55 +1,84 @@
-# 🏯 Instagram Downloader Engine Manual
+# Instagram Downloader Engine Manual
 
-> **Command**: `Get-Instagram` (alias `ig`)
-> **Engine**: `gallery-dl` + `instaloader` (Hybrid)
-> **Status**: Specialist-Grade / SOTA (State of the Art)
+> **Commands**: `Get-Instagram` (`ig`, `ig-archive`) | `Sync-Instagram` (`ig-sync`) | `Get-IGHarvest` (`igh`)  
+> **Auth & Maintenance**: `Set-IGAuth` (`ig-auth`) | `Get-IGAuth` (`ig-status`) | `Test-IGAuth` (`ig-check`) | `Update-DLTools` (`dl-update`)  
+> **Engine**: `gallery-dl` (Single-Process Specialist Core in `.venv`) + `instaloader` (Followings Discovery)  
+> **Status**: Operational (Verified)
 
-The Instagram Downloader is the most sophisticated component of the `EmptyX` ecosystem. It implements the **"Iron Dome"** safety protocol to mimic human behavior and protect accounts during high-volume media acquisition.
+The Instagram Downloader subsystem in `EmptyX.Downloader` archives posts, reels, active stories, highlights, tagged posts, and direct media URLs using a single-process `gallery-dl` pipeline inside the module's isolated Python `.venv`, with SQLite deduplication (`gallery_dl_archive.sqlite`), numeric `user_id` rename tracking (`accounts.json`), 5-tier authentication precedence, and 8-tier structured error classification.
 
-## 🎮 Usage Guide
+## Usage Guide
 
 ### Basic Acquisition
-Download a single post or an entire profile.
+Download a single post, reel, highlight, or an entire profile (tracking query noise such as `?igsh=` is stripped cleanly):
 ```powershell
-ig "https://instagram.com/p/..."
-ig "https://instagram.com/username"
+ig "https://www.instagram.com/p/..."
+ig "https://www.instagram.com/username/"
+ig "username"
 ```
 
 ### Content Type Selection
-Specify exactly what you want to harvest from a profile.
+Specify exact tabs to harvest from a profile (executed in a single `gallery-dl` invocation via `-o extractor.instagram.include=...`):
 ```powershell
-ig "https://instagram.com/user" -Stories
-ig "https://instagram.com/user" -Reels
-ig "https://instagram.com/user" -Highlights
+ig "username" -Stories
+ig "username" -Reels
+ig "username" -Highlights
+ig "username" -Posts -Reels
 ```
 
-### Smart Updates
-Only fetch the latest 20 items to keep your library fresh without re-scanning thousands of posts.
+### Smart Incremental Updates & Previews
+Stop automatically after encountering consecutive already-archived items (`-AbortAfter`, default `5`) instead of scanning the entire profile history, cap maximum items with `-MaxItems`, or preview without downloading via `-DryRun`:
 ```powershell
-ig "https://instagram.com/user" -SmartUpdate
+ig "username" -SmartUpdate
+ig "username" -SmartUpdate -AbortAfter 3
+ig "username" -MaxItems 25
+ig "username" -DryRun
 ```
 
-## 🛠️ Parameters
+### Declarative Watchlist Sync (`Sync-Instagram` / `ig-sync`)
+Sync enabled watchlist accounts configured in `%APPDATA%\EmptyX\Downloader\ig_watchlist.json`:
+```powershell
+ig-sync
+ig-sync -Tag daily -OnlyStaleHours 24
+ig-sync -DryRun -EmergencyMode
+```
+
+## Parameters (`Get-Instagram`)
 
 | Parameter | Type | Description |
 |:---|:---|:---|
-| `-Target` | `String` | (Mandatory) Instagram profile URL, post URL, or username. |
-| `-Stories` | `Switch` | Download active user stories (Requires Cookies). |
-| `-Highlights`| `Switch` | Download profile highlights (Requires Cookies). |
+| `-Target` | `String[]` | (Mandatory unless `-BatchFile`) Instagram profile URL, media URL, or username. Supports pipeline input. |
+| `-BatchFile` | `String` | Path to a text file containing usernames or URLs (one per line). |
+| `-All` | `Switch` | Archive Posts, Reels, Stories, and Highlights (default when no tab switch is passed; narrows to `posts,reels` in anonymous mode). |
+| `-Posts` | `Switch` | Download regular feed posts and carousels. |
 | `-Reels` | `Switch` | Download video reels. |
+| `-Stories` | `Switch` | Download active user stories (requires valid authentication). |
+| `-Highlights` | `Switch` | Download profile story highlights (requires valid authentication). |
 | `-Tagged` | `Switch` | Download posts where the user is tagged. |
-| `-SmartUpdate`| `Switch` | Limit range to latest 20 items for efficiency. |
-| `-Output` | `String` | Specific output directory override. |
+| `-Output` | `String` | Destination root directory override (default: `E:\IDM\IG`). |
+| `-Archive` | `String` | Path to SQLite deduplication database (default: `<Output>\.archive\gallery_dl_archive.sqlite`). |
+| `-Cookies` | `String` | Explicit path to a Netscape `cookies.txt` file (highest auth priority; fails fast if missing). |
+| `-BrowserCookies` | `String` | Explicit browser name or `<browser>:<profile>` spec (e.g., `firefox:ig-archive`). |
+| `-BrowserProfile` | `String` | Optional browser profile combined with `-BrowserCookies` or configured `InstagramBrowser` as `<browser>:<profile>`. |
+| `-SmartUpdate` | `Switch` | Stop after `-AbortAfter` consecutive archived items (`--abort`). |
+| `-AbortAfter` | `Int32` | Number of consecutive archived items before aborting in `-SmartUpdate` mode (default: `5`). |
+| `-MaxItems` | `Int32` | Limit acquisition to the latest `N` items (`--range 1-N`). |
+| `-DryRun` | `Switch` | Simulate execution (`--simulate`) without downloading files or mutating archive/history. |
+| `-Metadata` | `Switch` | Write JSON metadata sidecars (`--write-metadata`). |
+| `-FastMode` | `Switch` | Use shorter anti-ban pacing delays (`0.5s`; overridden by `-EmergencyMode`). |
+| `-EmergencyMode` | `Switch` | Enforce conservative anti-ban delays (`--sleep-request 8-15 --sleep 10-20` and `>= 15s` batch delay). |
+| `-Delay` | `Double` | Polite cooldown in seconds between accounts in batch mode (default: `3.0`). |
+| `-Force` | `Switch` | Bypass active `Safety.ps1` Instagram cooldown guardrails. |
+| `-PassThru` | `Switch` | Return structured execution result (`Success`, `ExitCode`, `ErrorCategory`, `Downloaded`, `Skipped`, `Simulated`, `Results`). |
 
-## 🏗️ The "Iron Dome" Safety Protocol
-To enable long-running operations without triggering bans, the engine implements four defensive pillars:
+## Safety, Observability & `.venv` Architecture
+1. **Isolated `.venv` Tooling (`Update-DLTools` / `dl-update`)**: `EmptyX.Downloader` executes `Private\Resources\Python\.venv\Scripts\gallery-dl.exe` and `instaloader` synced via `.venv\.requirements.sha256` (lazy-loaded on first Python call so `Import-Module` stays fast). Upgrade `.venv` packages cleanly with `Update-DLTools` (`dl-update`) rather than updating global `gallery-dl` alone.
+2. **Pre-Flight Safety Guard (`Safety.ps1`)**: `Get-Instagram` and `Sync-Instagram` check `Get-SafetyStatus -Platform Instagram` before starting (override with `-Force`) and `Get-Instagram` automatically records a `VelocityLimit` (1-hour cooldown) strike when `gallery-dl` returns HTTP `429` or challenge/checkpoint errors (exit code `3`). Clear cooldowns manually with `Reset-SafetyStatus -Platform Instagram`.
+3. **8-Tier Error Classification & Short-Circuiting**: Distinguishes `AUTH_REQUIRED` (exit `2`), `COOKIE_ACCESS_ERROR` (exit `2`), `RATE_LIMITED` (exit `3`), `PRIVATE_ACCOUNT` (exit `2`), `NOT_FOUND` (exit `1`), `INPUT_ERROR` (exit `1`), and `EXECUTION_ERROR` (exit `1`), short-circuiting remaining batch targets on auth or rate-limit failures.
+4. **Scrubbed Daily Diagnostic Logs**: Failure traces in `%APPDATA%\EmptyX\Downloader\logs\ig-YYYYMMDD.log` (14-day retention) automatically redact `sessionid`, `csrftoken`, `ds_user_id`, and `Cookie`/`Authorization` headers.
+5. **Identity & History Sync**: `accounts.json` tracks numeric Instagram `user_id` values to detect username renames; `history.json` deduplicates by `(Platform, VideoId)` and automatically reloads on disk timestamp/size changes between PowerShell and Python.
 
-1.  **🔍 Shadow Sentinel**: Performs health checks every 50 downloads. If a shadowban (429/302) is detected, it terminates instantly.
-2.  **🌙 Circadian Rhythms**: Automatically pauses activity during nighttime (01:00-07:00) and takes random "coffee breaks."
-3.  **🎭 Digital Twin**: Uses a static, high-quality Android browser fingerprint (User-Agent) to build trust with security AI.
-4.  **👻 Ghost Protocol**: Decouples Discovery from Downloading to minimize the account's volume footprint.
-
-## ⚠️ Important Considerations
-- **Cookies**: Mandatory for Stories, Highlights, and Private Profiles.
-- **Pacing**: The engine intentionally delays requests (5-15s) to mimic human browsing. Do not disable this for bulk work.
-- **Shadowbans**: If the sentinel triggers an abort, **do not** attempt further scraping for 12 hours.
+## Important Considerations
+- **Authentication**: Required for Stories, Highlights, Private Profiles, and reliable profile resolution. Configure with `Set-IGAuth` (`ig-auth`), inspect with `Get-IGAuth` (`ig-status`), and validate locally or live with `Test-IGAuth` (`ig-check`).
+- **Pacing**: Default `gallery-dl.conf` enforces polite delays (`sleep: 2.5-5.0`, `sleep-request: 2.0-4.0`, `sleep-429: 300`) and defers `user-agent`/`user-strategy` to `gallery-dl` defaults. Avoid `-FastMode` on large batch runs.
+- **Rate Limits**: If `Safety.ps1` triggers a cooldown strike, wait until the cooldown window expires before resuming.

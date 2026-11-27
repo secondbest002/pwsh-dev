@@ -1,36 +1,31 @@
-# PSScriptAnalyzer Suppression: Test script uses Write-Host for feedback
+# PSScriptAnalyzer Suppression: Smoke test script uses Write-Host for interactive status feedback
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '')]
 param()
 
-$ModulePath = "C:\Users\firda\Documents\PowerShell\Modules\EmptyX.Downloader"
+$ModuleManifest = Resolve-Path "$PSScriptRoot\..\EmptyX.Downloader.psd1"
 Remove-Module EmptyX.Downloader -ErrorAction SilentlyContinue
-Import-Module $ModulePath -Force
+Import-Module $ModuleManifest -Force
 
-Write-Host "Checking for [IGSessionManager] class (Internal)..."
-$ClassExists = & (Get-Module EmptyX.Downloader) { [IGSessionManager]::IsInitialized -eq $false }
-if ($ClassExists -eq $true) {
-    Write-Host " FOUND (Internal)" -ForegroundColor Green
+Write-Host "Verifying legacy IGSessionManager removal..." -ForegroundColor Cyan
+$HasLegacyType = $null -ne ([System.AppDomain]::CurrentDomain.GetAssemblies() |
+    ForEach-Object { $_.GetTypes() } |
+    Where-Object { $_.Name -eq 'IGSessionManager' } |
+    Select-Object -First 1)
+if ($HasLegacyType) {
+    Write-Host " [FAIL] Legacy IGSessionManager type still present." -ForegroundColor Red
+    exit 1
 }
-else {
-    Write-Host " MISSING (Internal)" -ForegroundColor Red
+Write-Host " [OK] Legacy IGSessionManager removed." -ForegroundColor Green
+
+Write-Host "Checking modern Instagram auth and archival commands..." -ForegroundColor Cyan
+$Expected = @('Get-IGAuth', 'Set-IGAuth', 'Test-IGAuth', 'Get-Instagram', 'Sync-Instagram')
+foreach ($Cmd in $Expected) {
+    if (-not (Get-Command -Module EmptyX.Downloader -Name $Cmd -ErrorAction SilentlyContinue)) {
+        Write-Host " [FAIL] Missing exported command: $Cmd" -ForegroundColor Red
+        exit 1
+    }
+    Write-Host " [OK] $Cmd exported." -ForegroundColor Green
 }
 
-& (Get-Module EmptyX.Downloader) {
-    Write-Host "Initializing Session (Internal)..."
-    [IGSessionManager]::Initialize($null)
-
-    if ([IGSessionManager]::IsInitialized) {
-        Write-Host "Session Initialized: YES" -ForegroundColor Green
-    }
-    else {
-        Write-Host "Session Initialized: NO" -ForegroundColor Red
-    }
-
-    $Cookies = [IGSessionManager]::CookiesPath
-    if ($Cookies) {
-        Write-Host "Cookies Detected: $Cookies" -ForegroundColor Green
-    }
-    else {
-        Write-Host "Cookies Detected: NO (This is expected if no file exists)" -ForegroundColor Yellow
-    }
-}
+$Auth = Get-IGAuth
+Write-Host "Effective Auth Mode: $($Auth.AuthMode)" -ForegroundColor Gray

@@ -1,4 +1,7 @@
-yt-dlp
-gallery-dl
-instaloader
-pydantic
+gallery-dl>=1.32.0
+instaloader>=4.14
+curl-cffi
+beautifulsoup4
+aiohttp
+rich>=13.7.0
+pillow>=10.0.0
