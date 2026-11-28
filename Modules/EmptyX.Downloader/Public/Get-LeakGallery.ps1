@@ -71,12 +71,24 @@ function Get-LeakGallery {
     [CmdletBinding(DefaultParameterSetName = "Direct")]
     [Alias("leakgallery", "lg")]
     param(
-        [Parameter(Mandatory, Position = 0, ValueFromPipeline = $true, ParameterSetName = "Direct")]
+        [Parameter(Mandatory, Position = 0, ValueFromPipeline = $true, ValueFromPipelineByPropertyName = $true, ParameterSetName = "Direct")]
+        [Alias("Creator")]
         [string[]]$Target,
 
         [Parameter(Mandatory, ParameterSetName = "Batch")]
         [ValidateScript({ Test-Path $_ -PathType Leaf })]
         [string]$BatchFile,
+
+        [Parameter(Mandatory, ParameterSetName = "Search")]
+        [Alias("Find")]
+        [string]$Search,
+
+        [Parameter(Mandatory, ParameterSetName = "ProfileStats")]
+        [string]$ProfileStats,
+
+        [Parameter(Mandatory, ParameterSetName = "Interactive")]
+        [Alias("TUI", "Dashboard")]
+        [switch]$Interactive,
 
         [string]$Output,
 
@@ -86,13 +98,33 @@ function Get-LeakGallery {
         [ValidateSet("MostRecent", "MostViewed", "MostLiked")]
         [string]$Sort = "MostRecent",
 
+        [ValidateRange(1, 100)]
         [int]$MaxPages = 5,
 
+        [ValidateRange(1, 32)]
         [int]$Threads = 4,
 
         [string]$Proxy,
 
         [string]$DoHUrl = "https://cloudflare-dns.com/dns-query",
+
+        [switch]$SmartUpdate,
+        [ValidateRange(0, 100)]
+        [int]$AbortAfter = 5,
+        [ValidateRange(0, 100000)]
+        [int]$MaxItems = 0,
+        [switch]$Resume,
+        [string]$RateLimit,
+        [string]$ExportFailed,
+        [int]$MinLikes = 0,
+        [int]$MinViews = 0,
+        [string]$Since,
+        [string]$Until,
+        [double]$MinSizeMB = 0,
+        [double]$MaxSizeMB = 0,
+        [switch]$SplitByType,
+        [string]$FilenameTemplate,
+        [switch]$Open,
 
         [switch]$Metadata,
 
@@ -107,10 +139,16 @@ function Get-LeakGallery {
     )
 
     begin {
+        $EffectiveBound = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($BKey in $PSBoundParameters.Keys) {
+            $null = $EffectiveBound.Add([string]$BKey)
+        }
+
         if ($Preset -and (Get-Command -Name 'Resolve-DLPresetParameters' -ErrorAction SilentlyContinue)) {
             $PresetParams = Resolve-DLPresetParameters -PresetName $Preset -Engine "LeakGallery" -BoundParameters $PSBoundParameters
             foreach ($PKey in $PresetParams.Keys) {
                 Set-Variable -Name $PKey -Value $PresetParams[$PKey] -Scope Local
+                $null = $EffectiveBound.Add([string]$PKey)
             }
         }
 
@@ -127,17 +165,8 @@ function Get-LeakGallery {
             }
         }
 
-        # Resolve Default Output Directory
-        if (-not $Output) {
-            $SavedPath = Get-DLConfig -Key "LeakGalleryPath" -ErrorAction SilentlyContinue
-            if ($SavedPath) {
-                $Output = $SavedPath
-            }
-            else {
-                $DefaultRoot = Get-DLConfig -Key "DefaultPath" -ErrorAction SilentlyContinue
-                $Output = if ($DefaultRoot) { Join-Path $DefaultRoot "LG" } else { "E:\IDM\LG" }
-            }
-        }
+        # Resolve Default Output Directory via single storage path resolver
+        $Output = Resolve-LeakGalleryStoragePath -Output $Output
     }
 
     process {
@@ -154,6 +183,41 @@ function Get-LeakGallery {
     }
 
     end {
+        if ($PSCmdlet.ParameterSetName -eq "Interactive" -or $Interactive) {
+            Start-LeakGalleryTUI -Output $Output
+            return
+        }
+
+        if ($PSCmdlet.ParameterSetName -eq "Search" -and $Search) {
+            $SearchParams = @{
+                Search   = $Search
+                Output   = $Output
+                MaxPages = $MaxPages
+            }
+            if ($EffectiveBound.Contains('Proxy')) { $SearchParams["Proxy"] = $Proxy }
+            if ($EffectiveBound.Contains('DoHUrl')) { $SearchParams["DoHUrl"] = $DoHUrl }
+            $SearchRes = Invoke-LeakGalleryDownload @SearchParams
+            if ($PassThru) {
+                return $SearchRes
+            }
+            return
+        }
+
+        if ($PSCmdlet.ParameterSetName -eq "ProfileStats" -and $ProfileStats) {
+            $StatsParams = @{
+                ProfileStats = $ProfileStats
+                Output       = $Output
+                MaxPages     = $MaxPages
+            }
+            if ($EffectiveBound.Contains('Proxy')) { $StatsParams["Proxy"] = $Proxy }
+            if ($EffectiveBound.Contains('DoHUrl')) { $StatsParams["DoHUrl"] = $DoHUrl }
+            $StatsRes = Invoke-LeakGalleryDownload @StatsParams
+            if ($PassThru) {
+                return $StatsRes
+            }
+            return
+        }
+
         if ($AllTargets.Count -eq 0) {
             Write-Host "[LeakGallery] No target specified." -ForegroundColor Yellow
             Write-Host "Usage: Get-LeakGallery <creator_or_url> [-Type Photos|Videos] [-Info]" -ForegroundColor Gray
@@ -162,20 +226,40 @@ function Get-LeakGallery {
 
         Write-Verbose "[LeakGallery] Starting batch execution with $($AllTargets.Count) target(s)"
 
-        foreach ($Item in $AllTargets) {
+        for ($TargetIdx = 0; $TargetIdx -lt $AllTargets.Count; $TargetIdx++) {
+            $Item = $AllTargets[$TargetIdx]
             try {
-                $Res = Invoke-LeakGalleryDownload `
-                    -Target $Item `
-                    -Output $Output `
-                    -Type $Type `
-                    -Sort $Sort `
-                    -MaxPages $MaxPages `
-                    -Threads $Threads `
-                    -Proxy $Proxy `
-                    -DoHUrl $DoHUrl `
-                    -Metadata:$Metadata `
-                    -Info:$Info `
-                    -Force:$Force
+                $CallParams = @{
+                    Target           = $Item
+                    Output           = $Output
+                    Type             = $Type
+                    Sort             = $Sort
+                    MaxPages         = $MaxPages
+                    SmartUpdate      = [bool]$SmartUpdate
+                    AbortAfter       = $AbortAfter
+                    MaxItems         = $MaxItems
+                    Resume           = [bool]$Resume
+                    RateLimit        = $RateLimit
+                    ExportFailed     = $ExportFailed
+                    MinLikes         = $MinLikes
+                    MinViews         = $MinViews
+                    Since            = $Since
+                    Until            = $Until
+                    MinSizeMB        = $MinSizeMB
+                    MaxSizeMB        = $MaxSizeMB
+                    SplitByType      = [bool]$SplitByType
+                    FilenameTemplate = $FilenameTemplate
+                    Open             = [bool]$Open
+                    Metadata         = [bool]$Metadata
+                    Info             = [bool]$Info
+                    Force            = [bool]$Force
+                }
+                if ($EffectiveBound.Contains('Threads')) { $CallParams["Threads"] = $Threads }
+                if ($EffectiveBound.Contains('Proxy')) { $CallParams["Proxy"] = $Proxy }
+                if ($EffectiveBound.Contains('DoHUrl')) { $CallParams["DoHUrl"] = $DoHUrl }
+                if ($ExportFailed -and $TargetIdx -gt 0) { $CallParams["AppendFailed"] = $true }
+
+                $Res = Invoke-LeakGalleryDownload @CallParams
 
                 if ($Res) {
                     $Results.Add($Res)

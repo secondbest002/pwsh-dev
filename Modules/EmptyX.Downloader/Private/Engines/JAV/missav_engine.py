@@ -24,7 +24,6 @@ import logging
 import os
 import re
 import shutil
-import socket
 import subprocess
 import sys
 import time
@@ -45,6 +44,7 @@ from bs4 import BeautifulSoup
 from curl_cffi import requests
 from curl_cffi.requests import AsyncSession
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
@@ -108,10 +108,10 @@ def get_default_headers(referer: str = "https://missav.ws/") -> Dict[str, str]:
 
 
 def render_media_card(meta: Dict, selected_res: str, threads: int, tool_name: str, output_dir: str):
-    code = meta.get("code", "UNKNOWN")
-    title = meta.get("title", "")
+    code = escape(str(meta.get("code", "UNKNOWN")))
+    title = escape(str(meta.get("title", "")))
     actresses = meta.get("actresses", [])
-    actress_str = ", ".join(actresses) if actresses else "N/A"
+    actress_str = escape(", ".join(actresses)) if actresses else "N/A"
     variants = meta.get("stream_variants", {})
 
     table = Table.grid(padding=(0, 2))
@@ -133,9 +133,9 @@ def render_media_card(meta: Dict, selected_res: str, threads: int, tool_name: st
         elif r == selected_res:
             res_badges.append(f"[yellow]{r}[/]")
 
-    table.add_row("Resolutions", "  ".join(res_badges) if res_badges else selected_res)
-    table.add_row("Output Dir", f"[dim]{output_dir}[/]")
-    engine_desc = f"[cyan]{tool_name}[/]"
+    table.add_row("Resolutions", "  ".join(res_badges) if res_badges else escape(str(selected_res)))
+    table.add_row("Output Dir", f"[dim]{escape(str(output_dir))}[/]")
+    engine_desc = f"[cyan]{escape(str(tool_name))}[/]"
     if "m3u8" in tool_name.lower():
         engine_desc += f" ({threads} threads)"
     engine_desc += " • [dim]Chrome 124 TLS + DoH[/]"
@@ -152,10 +152,10 @@ def render_media_card(meta: Dict, selected_res: str, threads: int, tool_name: st
 
 
 def render_completion_card(result: Dict):
-    code = result.get("code", "UNKNOWN")
-    file_path = result.get("file_path", "")
+    code = escape(str(result.get("code", "UNKNOWN")))
+    file_path = escape(str(result.get("file_path", "")))
     size_mb = result.get("size_bytes", 0) / (1024 * 1024)
-    speed_str = result.get("speed_str", "N/A")
+    speed_str = escape(str(result.get("speed_str", "N/A")))
     elapsed_s = result.get("elapsed_s", 0)
 
     table = Table.grid(padding=(0, 2))
@@ -177,7 +177,6 @@ def render_completion_card(result: Dict):
 
 
 def search_missav(query: str, max_pages: int = 5, doh_url: str = DEFAULT_DOH, proxy: Optional[str] = None) -> List[Dict]:
-    session = requests.Session(impersonate="chrome124")
     headers = get_default_headers(referer="https://missav.ws/")
 
     req_kwargs = {"headers": headers, "timeout": 20}
@@ -189,50 +188,51 @@ def search_missav(query: str, max_pages: int = 5, doh_url: str = DEFAULT_DOH, pr
     results = []
     seen_codes = set()
 
-    for page in range(1, max_pages + 1):
-        search_url = f"https://missav.ws/en/search/{urllib.parse.quote(query)}?page={page}"
-        try:
-            resp = session.get(search_url, **req_kwargs)
-            if resp.status_code != 200:
+    with requests.Session(impersonate="chrome124") as session:
+        for page in range(1, max_pages + 1):
+            search_url = f"https://missav.ws/en/search/{urllib.parse.quote(query)}?page={page}"
+            try:
+                resp = session.get(search_url, **req_kwargs)
+                if resp.status_code != 200:
+                    break
+            except Exception:
                 break
-        except Exception:
-            break
 
-        soup = BeautifulSoup(resp.text, "html.parser")
-        page_new = 0
+            soup = BeautifulSoup(resp.text, "html.parser")
+            page_new = 0
 
-        for a in soup.find_all("a", href=True):
-            href = a["href"]
-            match = re.search(r"/en/([a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)+)$", href)
-            if not match:
-                continue
-            code = match.group(1).upper()
-            if not re.search(r"\d", code) or code in seen_codes or any(x in code for x in ["VIP", "LOGIN", "REGISTER"]):
-                continue
-            seen_codes.add(code)
+            for a in soup.find_all("a", href=True):
+                href = a["href"]
+                match = re.search(r"/en/([a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)+)$", href)
+                if not match:
+                    continue
+                code = match.group(1).upper()
+                if not re.search(r"\d", code) or code in seen_codes or any(x in code for x in ["VIP", "LOGIN", "REGISTER"]):
+                    continue
+                seen_codes.add(code)
 
-            img = a.find("img")
-            alt_title = img.get("alt", "") if img else ""
-            card_text = a.get_text(strip=True)
-            title = alt_title or card_text
-            clean_title = re.sub(r"^" + re.escape(code) + r"\s*", "", title, flags=re.I).strip()
+                img = a.find("img")
+                alt_title = img.get("alt", "") if img else ""
+                card_text = a.get_text(strip=True)
+                title = alt_title or card_text
+                clean_title = re.sub(r"^" + re.escape(code) + r"\s*", "", title, flags=re.I).strip()
 
-            results.append({
-                "code": code,
-                "title": clean_title or title,
-                "url": f"https://missav.ws/en/{code.lower()}"
-            })
-            page_new += 1
+                results.append({
+                    "code": code,
+                    "title": clean_title or title,
+                    "url": f"https://missav.ws/en/{code.lower()}"
+                })
+                page_new += 1
 
-        if page_new == 0:
-            break
+            if page_new == 0:
+                break
 
     return results
 
 
 def render_search_results(results: List[Dict], query: str):
     table = Table(
-        title=f"[bold bright_cyan]MissAV Search Results for:[/] [bold magenta]\"{query}\"[/] ([cyan]{len(results)} found[/])",
+        title=f"[bold bright_cyan]MissAV Search Results for:[/] [bold magenta]\"{escape(str(query))}\"[/] ([cyan]{len(results)} found[/])",
         border_style="cyan",
         header_style="bold bright_cyan",
         padding=(0, 1),
@@ -246,9 +246,9 @@ def render_search_results(results: List[Dict], query: str):
     for idx, item in enumerate(results, start=1):
         table.add_row(
             str(idx),
-            item.get("code", "UNKNOWN"),
-            item.get("title", ""),
-            item.get("url", "")
+            escape(str(item.get("code", "UNKNOWN"))),
+            escape(str(item.get("title", ""))),
+            escape(str(item.get("url", ""))),
         )
 
     console.print(table)
@@ -272,7 +272,7 @@ def unpack_dean_edwards(p: str, a: int, c: int, k: List[str]) -> str:
         if a <= 10:
             return int(token)
         elif a <= 36:
-            return int(token, 36)
+            return int(token, a)
         elif a <= 62:
             val = 0
             for ch in token:
@@ -369,7 +369,6 @@ def fetch_missav_data(target_url: str, doh_url: str = DEFAULT_DOH, proxy: Option
     - Metadata: Code, Title, Actresses, Cover URL, Release Date
     - Master and Resolution-specific M3U8 Playlist URLs
     """
-    session = requests.Session(impersonate="chrome124")
     norm_url, code = normalize_missav_url(target_url)
 
     # Candidate URLs to try (primary domain, then mirrors)
@@ -385,29 +384,30 @@ def fetch_missav_data(target_url: str, doh_url: str = DEFAULT_DOH, proxy: Option
     resp = None
     working_url = norm_url
 
-    for url in candidate_urls:
-        logger.info(f"Fetching page via curl_cffi: {url}")
-        headers = get_default_headers(referer=f"https://{urllib.parse.urlparse(url).netloc}/")
+    with requests.Session(impersonate="chrome124") as session:
+        for url in candidate_urls:
+            logger.info(f"Fetching page via curl_cffi: {url}")
+            headers = get_default_headers(referer=f"https://{urllib.parse.urlparse(url).netloc}/")
 
-        req_kwargs = {"headers": headers, "timeout": 20}
-        if doh_url:
-            req_kwargs["doh_url"] = doh_url
-        if proxy:
-            req_kwargs["proxy"] = proxy
+            req_kwargs = {"headers": headers, "timeout": 20}
+            if doh_url:
+                req_kwargs["doh_url"] = doh_url
+            if proxy:
+                req_kwargs["proxy"] = proxy
 
-        try:
-            r = session.get(url, **req_kwargs)
-            if r.status_code == 200 and "ThisAV" not in r.text[:500]:
-                resp = r
-                working_url = url
-                break
-            elif r.status_code == 404:
-                last_error = f"Video not found on MissAV (HTTP 404): {url}"
-            else:
-                last_error = f"HTTP {r.status_code} on {url}"
-        except Exception as ex:
-            logger.warning(f"Domain {url} attempt failed: {ex}")
-            last_error = str(ex)
+            try:
+                r = session.get(url, **req_kwargs)
+                if r.status_code == 200 and "ThisAV" not in r.text[:500]:
+                    resp = r
+                    working_url = url
+                    break
+                elif r.status_code == 404:
+                    last_error = f"Video not found on MissAV (HTTP 404): {url}"
+                else:
+                    last_error = f"HTTP {r.status_code} on {url}"
+            except Exception as ex:
+                logger.warning(f"Domain {url} attempt failed: {ex}")
+                last_error = str(ex)
 
     if not resp:
         raise RuntimeError(f"Failed to fetch MissAV page across all domains: {last_error}")
@@ -512,7 +512,7 @@ class HLSLoopbackProxy:
         self.referer = referer
         self.doh_url = doh_url
         self.proxy = proxy
-        self.port = self._find_free_port()
+        self.port: int = 0
         self.app = web.Application()
         self.runner: Optional[web.AppRunner] = None
         self.site: Optional[web.TCPSite] = None
@@ -526,11 +526,6 @@ class HLSLoopbackProxy:
         self.cached_master: Optional[str] = None
 
         self._setup_routes()
-
-    def _find_free_port(self) -> int:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            s.bind(("127.0.0.1", 0))
-            return s.getsockname()[1]
 
     def _setup_routes(self):
         self.app.router.add_get("/playlist.m3u8", self.handle_master_playlist)
@@ -555,8 +550,10 @@ class HLSLoopbackProxy:
         self.session = AsyncSession(impersonate="chrome124")
         self.runner = web.AppRunner(self.app)
         await self.runner.setup()
-        self.site = web.TCPSite(self.runner, "127.0.0.1", self.port)
+        self.site = web.TCPSite(self.runner, "127.0.0.1", 0)
         await self.site.start()
+        if self.site._server and self.site._server.sockets:
+            self.port = self.site._server.sockets[0].getsockname()[1]
         await self.preload_playlist()
         logger.info(f"HLS Loopback Proxy active at: http://127.0.0.1:{self.port}")
 
@@ -787,6 +784,27 @@ def resolve_stream_target(meta: Dict, resolution: str = "best") -> str:
     return target_m3u8
 
 
+_WINDOWS_RESERVED_NAMES = frozenset({
+    "CON", "PRN", "AUX", "NUL",
+    *(f"COM{i}" for i in range(1, 10)),
+    *(f"LPT{i}" for i in range(1, 10)),
+})
+
+
+def _sanitize_win_segment(name: str, fallback: str = "UNKNOWN", max_len: Optional[int] = None) -> str:
+    """Sanitize a single Windows filename/folder segment against traversal and reserved names."""
+    cleaned = re.sub(r'[\x00-\x1f\\/*?:"<>|]', "", str(name or ""))
+    cleaned = re.sub(r"\s+", " ", cleaned).strip().rstrip(". ")
+    if max_len is not None:
+        cleaned = cleaned[:max_len].strip().rstrip(". ")
+    if not cleaned or cleaned in {".", ".."}:
+        return fallback
+    stem = cleaned.split(".", 1)[0].upper()
+    if stem in _WINDOWS_RESERVED_NAMES:
+        cleaned = f"_{cleaned}"
+    return cleaned
+
+
 def build_output_paths(
     meta: Dict,
     base_output_dir: str,
@@ -797,20 +815,29 @@ def build_output_paths(
     Resolves and creates the target output directory and sanitized filename/mp4 path.
     Returns (output_dir, clean_filename, out_mp4_path).
     """
-    output_dir = os.path.abspath(base_output_dir)
+    base_abs = os.path.abspath(base_output_dir)
+    output_dir = base_abs
     actresses = meta.get("actresses", [])
     if subfolder_by_actress and actresses:
-        safe_actress = re.sub(r'[\\/*?:"<>|]', "", actresses[0]).strip()
+        safe_actress = _sanitize_win_segment(actresses[0], fallback="")
         if safe_actress:
-            output_dir = os.path.join(output_dir, safe_actress)
-    os.makedirs(output_dir, exist_ok=True)
+            output_dir = os.path.join(base_abs, safe_actress)
 
-    resolved_code = code_override or meta.get("code") or "UNKNOWN"
-    raw_title = meta.get("title", "")
-    safe_title = re.sub(r'[\\/*?:"<>|]', "", raw_title)[:80].strip()
-    actress_str = f" ({', '.join(actresses[:2])})" if actresses else ""
-    clean_filename = f"[{resolved_code}] {safe_title}{actress_str}".strip()
+    resolved_code = _sanitize_win_segment(code_override or meta.get("code") or "UNKNOWN", fallback="UNKNOWN")
+    safe_title = _sanitize_win_segment(meta.get("title", ""), fallback="", max_len=80)
+    safe_cast = [re.sub(r'[\\/]+', "", str(a)).strip() for a in actresses[:2] if str(a).strip()]
+    actress_str = f" ({', '.join(safe_cast)})" if safe_cast else ""
+    clean_filename = f"[{resolved_code}] {safe_title}{actress_str}".strip().rstrip(". ")
+    if not clean_filename:
+        clean_filename = resolved_code
     out_mp4_path = os.path.join(output_dir, f"{clean_filename}.mp4")
+
+    if os.path.commonpath([base_abs, os.path.abspath(output_dir)]) != base_abs:
+        raise ValueError(f"Output directory escapes base directory: {output_dir}")
+    if os.path.commonpath([base_abs, os.path.abspath(out_mp4_path)]) != base_abs:
+        raise ValueError(f"Output file escapes base directory: {out_mp4_path}")
+
+    os.makedirs(output_dir, exist_ok=True)
     return output_dir, clean_filename, out_mp4_path
 
 
@@ -922,7 +949,7 @@ async def execute_download(
             return False, out_mp4_path, {"elapsed_s": elapsed_total, "speed_str": "Stopped", "stopped": True}
 
         stats = {"elapsed_s": elapsed_total, "speed_str": "Multi-threaded"}
-        if process.returncode == 0 and os.path.exists(out_mp4_path) and os.path.getsize(out_mp4_path) > 10 * 1024 * 1024:
+        if process.returncode == 0 and os.path.exists(out_mp4_path) and os.path.getsize(out_mp4_path) > 64 * 1024:
             return True, out_mp4_path, stats
         else:
             logger.warning(f"N_m3u8DL-RE exited with code {process.returncode}. Falling back to FFmpeg...")
@@ -1300,7 +1327,7 @@ async def async_main(args) -> int:
             "error": error_msg or "Unknown download error"
         }
 
-        console.print(f"[bold red]Acquisition Failed:[/] {result_obj['error']}")
+        console.print(f"[bold red]Acquisition Failed:[/] {escape(str(result_obj['error']))}")
 
         if args.json_file:
             with open(args.json_file, "w", encoding="utf-8") as f:

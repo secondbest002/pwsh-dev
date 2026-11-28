@@ -36,5 +36,28 @@ Describe "Module Loading Integrity" {
                 $Cmd.Parameters.ContainsKey("Preset") | Should -BeTrue -Because "$EngineCmd lazy-loader stub must expose -Preset before first invocation"
             }
         }
+
+        It "Should export Blueprint 08 LeakGallery cmdlets, aliases, and lazy-loader stub parameter parity" {
+            Import-Module $script:ModulePath -Force -ErrorAction Stop
+
+            $ExpectedAliases = @{
+                "leakgallery" = "Get-LeakGallery"
+                "lg"          = "Get-LeakGallery"
+                "lg-watch"    = "Manage-LGWatchlist"
+                "lg-sync"     = "Sync-LeakGallery"
+                "lg-search"   = "Find-LeakGallery"
+                "lg-clip"     = "Get-LeakGalleryClipboard"
+                "lg-tui"      = "Start-LeakGalleryTUI"
+            }
+            foreach ($Pair in $ExpectedAliases.GetEnumerator()) {
+                (Get-Command -Module EmptyX.Downloader -Name $Pair.Value -ErrorAction Stop) | Should -Not -BeNullOrEmpty
+                (Get-Alias -Name $Pair.Key -ErrorAction Stop).Definition | Should -Be $Pair.Value
+            }
+
+            $LgCmd = Get-Command -Module EmptyX.Downloader -Name "Get-LeakGallery" -ErrorAction Stop
+            foreach ($ParamName in @("SmartUpdate", "AbortAfter", "MaxItems", "Resume", "RateLimit", "ExportFailed", "MinLikes", "MinViews", "Since", "Until", "MinSizeMB", "MaxSizeMB", "SplitByType", "FilenameTemplate", "ProfileStats", "Search", "Interactive", "Open")) {
+                $LgCmd.Parameters.ContainsKey($ParamName) | Should -BeTrue -Because "Get-LeakGallery lazy stub must expose -$ParamName before first invocation"
+            }
+        }
     }
 }

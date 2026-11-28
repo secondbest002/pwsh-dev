@@ -33,6 +33,11 @@
         'Get-MissAVClipboard',
         # LeakGallery Specialist Acquisition
         'Get-LeakGallery',
+        'Manage-LGWatchlist',
+        'Sync-LeakGallery',
+        'Find-LeakGallery',
+        'Get-LeakGalleryClipboard',
+        'Start-LeakGalleryTUI',
         # Config & Settings
         'Get-DLConfig',
         'Set-DLConfig',
@@ -78,7 +83,12 @@
         'missav-search', # Find-MissAV
         'missav-clip',   # Get-MissAVClipboard
         'leakgallery',   # Get-LeakGallery
-        'lg'             # Get-LeakGallery
+        'lg',            # Get-LeakGallery
+        'lg-watch',      # Manage-LGWatchlist
+        'lg-sync',       # Sync-LeakGallery
+        'lg-search',     # Find-LeakGallery
+        'lg-clip',       # Get-LeakGalleryClipboard
+        'lg-tui'         # Start-LeakGalleryTUI
     )
 
     # Metadata

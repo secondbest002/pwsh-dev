@@ -73,7 +73,12 @@ $Script:DLDefaultConfig = @{
     JAVThreads           = 16
 
     # LeakGallery Acquisition Settings
-    LeakGalleryPath      = [System.IO.Path]::Combine($Script:DLDefaultRoot, "LG")
+    LeakGalleryPath        = [System.IO.Path]::Combine($Script:DLDefaultRoot, "LG")
+    LeakGalleryArchivePath = [System.IO.Path]::Combine($Script:DLDefaultRoot, "LG", ".archive", "lg_archive.sqlite")
+    LeakGalleryThreads     = 4
+    LeakGalleryDoHUrl      = "https://cloudflare-dns.com/dns-query"
+    LeakGalleryProxy       = $null
+    LeakGalleryDelay       = 0.5
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -194,7 +199,8 @@ function Get-DLConfig {
             "InstagramDailyItemLimit", "InstagramSessionItemLimit",
             "InstagramMinCookieHours", "InstagramAccountDelayMin", "InstagramAccountDelayMax",
             "JAVStoragePath", "JAVPreferredQuality", "JAVThreads",
-            "LeakGalleryPath"
+            "LeakGalleryPath", "LeakGalleryArchivePath", "LeakGalleryThreads",
+            "LeakGalleryDoHUrl", "LeakGalleryProxy", "LeakGalleryDelay"
         )]
         [string]$Key
     )
@@ -242,7 +248,8 @@ function Set-DLConfig {
             "InstagramDailyItemLimit", "InstagramSessionItemLimit",
             "InstagramMinCookieHours", "InstagramAccountDelayMin", "InstagramAccountDelayMax",
             "JAVStoragePath", "JAVPreferredQuality", "JAVThreads",
-            "LeakGalleryPath"
+            "LeakGalleryPath", "LeakGalleryArchivePath", "LeakGalleryThreads",
+            "LeakGalleryDoHUrl", "LeakGalleryProxy", "LeakGalleryDelay"
         )]
         [string]$Key,
 

@@ -515,12 +515,18 @@ class WorkerPool:
         self.current_proxy: Optional[HLSLoopbackProxy] = None
         self.current_target_item: Optional[Dict[str, Any]] = None
         self.stop_current_item = False
+        self._search_seq: int = 0
+        self._meta_seq: int = 0
 
     def start_search(self, query: str):
         if not query.strip():
             return
 
         with self.state.lock:
+            self._search_seq += 1
+            req_seq = self._search_seq
+            doh_url = self.state.settings["doh_url"]
+            proxy = self.state.settings["proxy"] or None
             self.state.is_searching = True
             self.state.search_error = None
             self.state.status_msg = f"Searching for '{query}' across all pages..."
@@ -531,22 +537,28 @@ class WorkerPool:
                 results = search_missav(
                     query.strip(),
                     max_pages=6,
-                    doh_url=self.state.settings["doh_url"],
-                    proxy=self.state.settings["proxy"] or None
+                    doh_url=doh_url,
+                    proxy=proxy,
                 )
+                committed = False
                 with self.state.lock:
+                    if req_seq != self._search_seq:
+                        return
                     self.state.search_results = results
                     self.state.selected_result_idx = 0
                     self.state.search_scroll_offset = 0
                     self.state.is_searching = False
                     self.state.status_msg = f"Found {len(results)} videos for '{query}'"
                     self.state.status_type = "success" if results else "warning"
+                    committed = True
 
                 # Trigger pre-fetch of first result
-                if results:
+                if committed and results:
                     self.fetch_metadata_async(results[0]["code"])
             except Exception as e:
                 with self.state.lock:
+                    if req_seq != self._search_seq:
+                        return
                     self.state.search_error = str(e)
                     self.state.is_searching = False
                     self.state.status_msg = f"Search error: {e}"
@@ -560,21 +572,27 @@ class WorkerPool:
         with self.state.lock:
             if clean_code in self.state.metadata_cache:
                 return
+            self._meta_seq += 1
+            req_seq = self._meta_seq
+            doh_url = self.state.settings["doh_url"]
+            proxy = self.state.settings["proxy"] or None
             self.state.is_fetching_meta = True
 
         def _meta_job():
             try:
                 meta = fetch_missav_data(
                     clean_code,
-                    doh_url=self.state.settings["doh_url"],
-                    proxy=self.state.settings["proxy"] or None
+                    doh_url=doh_url,
+                    proxy=proxy,
                 )
                 self.state.put_metadata_cache(clean_code, meta)
                 with self.state.lock:
-                    self.state.is_fetching_meta = False
+                    if req_seq == self._meta_seq:
+                        self.state.is_fetching_meta = False
             except Exception:
                 with self.state.lock:
-                    self.state.is_fetching_meta = False
+                    if req_seq == self._meta_seq:
+                        self.state.is_fetching_meta = False
 
         self.meta_thread = threading.Thread(target=_meta_job, daemon=True)
         self.meta_thread.start()
@@ -1162,8 +1180,8 @@ class MissAVTUI:
             f"[bold {THEME['blue']}]{settings['threads']}[/]  [dim](Press [bold]3[/] or [bold]T[/] to cycle 8/16/32)[/]"
         )
         table.add_row(
-            "[4] Actress Subfolders",
-            f"[bold green]{'ENABLED' if settings['folder_by_actress'] else 'DISABLED'}[/]  [dim](Press [bold]4[/] to toggle)[/]"
+            "[4 / F] Actress Subfolders",
+            f"[bold green]{'ENABLED' if settings['folder_by_actress'] else 'DISABLED'}[/]  [dim](Press [bold]4[/] or [bold]F[/] to toggle)[/]"
         )
         table.add_row(
             "[5] Save Metadata & NFO",
@@ -1180,7 +1198,7 @@ class MissAVTUI:
 
         footer_hint = (
             f"\n[dim]All settings are persistently saved to: [/][bold white]{CONFIG_FILE}[/]\n"
-            f"[dim]Press [bold white]Tab[/] or [bold white]1-3[/] to return to Acquisition Dashboard.[/]"
+            f"[dim]Press [bold white]Tab[/] or [bold white]Esc[/] to return to Acquisition Dashboard.[/]"
         )
 
         container = Table.grid(expand=True)
@@ -1471,29 +1489,12 @@ class MissAVTUI:
                         self.state.selected_result_idx = min(len(self.state.search_results) - 1, self.state.selected_result_idx + 10)
             return
 
-        # 3. Direct Tab & Pane Jump Hotkeys
+        # 3. Direct Tab & Exit Hotkeys
         if ch == KEYS["TAB"]:
             self.state.cycle_pane(forward=True)
             self.setup_body()
             return
-        elif ch == b'1':
-            self.state.set_pane("search")
-            self.setup_body()
-            return
-        elif ch == b'2':
-            self.state.set_pane("details")
-            self.setup_body()
-            return
-        elif ch == b'3':
-            self.state.set_pane("queue")
-            self.setup_body()
-            return
-        elif ch == b'4':
-            self.state.set_pane("settings")
-            self.setup_body()
-            return
 
-        # 4. Handle Standard Hotkeys
         if ch in [b'q', b'Q']:
             self.running = False
             self.worker.stop_requested = True
@@ -1508,38 +1509,68 @@ class MissAVTUI:
                 self.worker.stop_requested = True
             return
 
-        # Settings Configuration Hotkeys
+        # 4. Settings Configuration Hotkeys (dispatched BEFORE global 1-4 pane jumps)
         if self.state.active_pane == "settings":
+            snapshot = None
             if ch in [b'e', b'E', b'1']:
                 with self.state.lock:
                     self.state.modal_open = "settings_path"
                     self.state.modal_input_buffer = self.state.settings["output_dir"]
             elif ch in [b'r', b'R', b'2']:
                 res_opts = ["best", "1080p", "720p", "480p"]
-                cur_idx = res_opts.index(self.state.settings["resolution"]) if self.state.settings["resolution"] in res_opts else 0
-                self.state.settings["resolution"] = res_opts[(cur_idx + 1) % len(res_opts)]
-                save_persistent_config(self.state.settings)
-                self.state.status_msg = f"Acquisition quality set to {self.state.settings['resolution'].upper()}"
-                self.state.status_type = "success"
+                with self.state.lock:
+                    cur_idx = res_opts.index(self.state.settings["resolution"]) if self.state.settings["resolution"] in res_opts else 0
+                    self.state.settings["resolution"] = res_opts[(cur_idx + 1) % len(res_opts)]
+                    self.state.status_msg = f"Acquisition quality set to {self.state.settings['resolution'].upper()}"
+                    self.state.status_type = "success"
+                    snapshot = dict(self.state.settings)
             elif ch in [b't', b'T', b'3']:
                 th_opts = [8, 16, 32]
-                cur_idx = th_opts.index(self.state.settings["threads"]) if self.state.settings["threads"] in th_opts else 1
-                self.state.settings["threads"] = th_opts[(cur_idx + 1) % len(th_opts)]
-                save_persistent_config(self.state.settings)
-                self.state.status_msg = f"Concurrency threads set to {self.state.settings['threads']}"
-                self.state.status_type = "success"
-            elif ch == b'4':
-                self.state.settings["folder_by_actress"] = not self.state.settings["folder_by_actress"]
-                save_persistent_config(self.state.settings)
+                with self.state.lock:
+                    cur_idx = th_opts.index(self.state.settings["threads"]) if self.state.settings["threads"] in th_opts else 1
+                    self.state.settings["threads"] = th_opts[(cur_idx + 1) % len(th_opts)]
+                    self.state.status_msg = f"Concurrency threads set to {self.state.settings['threads']}"
+                    self.state.status_type = "success"
+                    snapshot = dict(self.state.settings)
+            elif ch in [b'f', b'F', b'4']:
+                with self.state.lock:
+                    self.state.settings["folder_by_actress"] = not self.state.settings["folder_by_actress"]
+                    self.state.status_msg = f"Actress subfolders {'ENABLED' if self.state.settings['folder_by_actress'] else 'DISABLED'}"
+                    self.state.status_type = "success"
+                    snapshot = dict(self.state.settings)
             elif ch == b'5':
-                self.state.settings["save_metadata"] = not self.state.settings["save_metadata"]
-                save_persistent_config(self.state.settings)
+                with self.state.lock:
+                    self.state.settings["save_metadata"] = not self.state.settings["save_metadata"]
+                    snapshot = dict(self.state.settings)
             elif ch == b'6':
-                self.state.settings["open_when_done"] = not self.state.settings["open_when_done"]
-                save_persistent_config(self.state.settings)
+                with self.state.lock:
+                    self.state.settings["open_when_done"] = not self.state.settings["open_when_done"]
+                    snapshot = dict(self.state.settings)
             elif ch == b'7':
-                self.state.settings["play_when_done"] = not self.state.settings["play_when_done"]
-                save_persistent_config(self.state.settings)
+                with self.state.lock:
+                    self.state.settings["play_when_done"] = not self.state.settings["play_when_done"]
+                    snapshot = dict(self.state.settings)
+
+            if snapshot is not None:
+                save_persistent_config(snapshot)
+            return
+
+        # 5. Global Direct Pane Jump Hotkeys
+        if ch == b'1':
+            self.state.set_pane("search")
+            self.setup_body()
+            return
+        elif ch == b'2':
+            self.state.set_pane("details")
+            self.setup_body()
+            return
+        elif ch == b'3':
+            self.state.set_pane("queue")
+            self.setup_body()
+            return
+        elif ch == b'4':
+            self.state.set_pane("settings")
+            self.setup_body()
             return
 
         # Queue Management Hotkeys
@@ -1670,13 +1701,23 @@ def main():
     parser.add_argument("-s", "--search", default="", help="Initial search query to populate on launch")
     parser.add_argument("-o", "--output-dir", default="E:\\IDM\\Videos", help="Default target output directory")
     parser.add_argument("-r", "--resolution", default="best", choices=["best", "1080p", "720p", "480p"], help="Default resolution")
+    parser.add_argument("--doh-url", default=None, help="Optional DNS-over-HTTPS resolver URL")
+    parser.add_argument("--proxy", default=None, help="Optional HTTP or SOCKS5 proxy URL")
+    parser.add_argument("-t", "--threads", type=int, default=None, help="Default download thread count (1..32)")
     parser.add_argument("--test-headless", action="store_true", help="Verification mode: renders all panes and exits 0")
 
     args = parser.parse_args()
 
     app = MissAVTUI(initial_query=args.search, default_output=args.output_dir)
-    if args.resolution != "best":
-        app.state.settings["resolution"] = args.resolution
+    with app.state.lock:
+        if args.resolution != "best":
+            app.state.settings["resolution"] = args.resolution
+        if args.doh_url:
+            app.state.settings["doh_url"] = args.doh_url
+        if args.proxy:
+            app.state.settings["proxy"] = args.proxy
+        if args.threads is not None:
+            app.state.settings["threads"] = max(1, min(32, args.threads))
 
     if args.test_headless:
         print("[TEST] Running MissAV TUI Headless Verification...")

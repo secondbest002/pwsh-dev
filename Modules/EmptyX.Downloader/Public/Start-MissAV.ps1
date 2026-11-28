@@ -20,6 +20,15 @@ function Start-MissAV {
     .PARAMETER Resolution
         Default acquisition quality: 'best', '1080p', '720p', '480p'. Default is 'best'.
 
+    .PARAMETER DoHUrl
+        Optional DNS-over-HTTPS resolver URL forwarded to missav_tui.py.
+
+    .PARAMETER Proxy
+        Optional HTTP or SOCKS5 proxy URL forwarded to missav_tui.py.
+
+    .PARAMETER Threads
+        Optional download thread count (1..32) forwarded to missav_tui.py.
+
     .EXAMPLE
         # 1. Launch the interactive TUI directly:
         missav-tui
@@ -45,7 +54,14 @@ function Start-MissAV {
         [string]$Output,
 
         [ValidateSet("best", "1080p", "720p", "480p")]
-        [string]$Resolution = "best"
+        [string]$Resolution = "best",
+
+        [string]$DoHUrl,
+
+        [string]$Proxy,
+
+        [ValidateRange(1, 32)]
+        [int]$Threads
     )
 
     process {
@@ -101,6 +117,18 @@ function Start-MissAV {
 
         if ($Search) {
             $CliArgs += @("--search", $Search)
+        }
+
+        if ($DoHUrl) {
+            $CliArgs += @("--doh-url", $DoHUrl)
+        }
+
+        if ($Proxy) {
+            $CliArgs += @("--proxy", $Proxy)
+        }
+
+        if ($PSBoundParameters.ContainsKey('Threads')) {
+            $CliArgs += @("--threads", $Threads.ToString())
         }
 
         # 6. Launch TUI Attached to Console Host

@@ -87,8 +87,17 @@ class TestMissAVEngine(unittest.TestCase):
         self.assertIn("https://surrit.com/3910c2c5-3bb4-4cf5-b168-b7eb14dbe159/playlist.m3u8", blocks[0])
 
     def test_proxy_initialization(self):
-        proxy = HLSLoopbackProxy("https://surrit.com/dummy/playlist.m3u8")
-        self.assertGreater(proxy.port, 1024)
+        async def _run():
+            proxy = HLSLoopbackProxy("https://surrit.com/dummy/playlist.m3u8")
+            self.assertEqual(proxy.port, 0)
+            with patch.object(proxy, "preload_playlist", new=AsyncMock(return_value=0.0)):
+                await proxy.start()
+                try:
+                    self.assertGreater(proxy.port, 1024)
+                finally:
+                    await proxy.stop()
+
+        asyncio.run(_run())
 
     def test_proxy_blocks_legacy_ssrf_routes_and_omits_wildcard_cors(self):
         self.assertFalse(hasattr(HLSLoopbackProxy, "handle_segment_legacy"))
@@ -575,6 +584,206 @@ class TestMissAVWave1TUIAndDownload(unittest.TestCase):
             self.assertEqual(len(state.metadata_cache), 200)
             self.assertEqual(state.metadata_cache["CODE-005"]["idx"], 999)
             self.assertIn("CODE-006", state.metadata_cache)
+
+
+class TestMissAVBlueprint14Hardening(unittest.TestCase):
+    def test_unpack_dean_edwards_radix_16_and_32(self):
+        k16 = [""] * 10 + ["TEN", "", "", "", "", "FIFTEEN", "SIXTEEN"]
+        self.assertEqual(unpack_dean_edwards("a f 10", 16, len(k16), k16), "TEN FIFTEEN SIXTEEN")
+
+        k32 = [""] * 31 + ["THIRTYONE", "THIRTYTWO"]
+        self.assertEqual(unpack_dean_edwards("v 10", 32, len(k32), k32), "THIRTYONE THIRTYTWO")
+
+    def test_build_output_paths_traversal_reserved_names_and_trailing_dots(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base_abs = os.path.abspath(tmpdir)
+            out_dir, fname, out_mp4 = missav_engine.build_output_paths(
+                {"code": "CON", "title": "Title...", "actresses": [".."]},
+                tmpdir,
+                subfolder_by_actress=True,
+            )
+            self.assertEqual(os.path.commonpath([base_abs, os.path.abspath(out_dir)]), base_abs)
+            self.assertEqual(os.path.commonpath([base_abs, os.path.abspath(out_mp4)]), base_abs)
+            self.assertNotIn("..", os.path.relpath(out_dir, base_abs).split(os.sep))
+            self.assertTrue(fname.startswith("[_CON]"))
+            self.assertFalse(fname.endswith("."))
+
+            out_dir2, _, _ = missav_engine.build_output_paths(
+                {"code": "SSIS-001", "title": "Clean", "actresses": ["CON"]},
+                tmpdir,
+                subfolder_by_actress=True,
+            )
+            self.assertEqual(os.path.basename(out_dir2), "_CON")
+
+            out_dir3, _, _ = missav_engine.build_output_paths(
+                {"code": "SSIS-002", "title": "Clean", "actresses": ["Actress... "]},
+                tmpdir,
+                subfolder_by_actress=True,
+            )
+            self.assertEqual(os.path.basename(out_dir3), "Actress")
+
+    def test_render_cards_and_search_escape_rich_markup(self):
+        from rich.console import Console
+
+        rec = Console(record=True, width=120, no_color=True)
+        with tempfile.TemporaryDirectory() as tmpdir, patch.object(missav_engine, "console", rec):
+            missav_engine.render_media_card(
+                {
+                    "code": "[SSIS-123]",
+                    "title": "[Uncensored][1080p] [/bad]",
+                    "actresses": ["[Actress]"],
+                    "stream_variants": {},
+                    "m3u8_url": "",
+                },
+                "best",
+                16,
+                "ffmpeg",
+                tmpdir,
+            )
+            missav_engine.render_search_results(
+                [{"code": "[A-1]", "title": "[/broken][bold", "url": "https://missav.ws/en/a-1"}],
+                "[query][/bad]",
+            )
+        exported = rec.export_text()
+        self.assertIn("[Uncensored][1080p]", exported)
+        self.assertIn("[/broken][bold", exported)
+
+    def test_missav_tui_settings_hotkeys_1_to_4_and_f_with_locking(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            app = missav_tui.MissAVTUI(default_output=tmpdir)
+            app.state.set_pane("settings")
+            saved_calls = []
+
+            def fake_save(cfg):
+                saved_calls.append(dict(cfg))
+
+            with patch.object(missav_tui, "save_persistent_config", side_effect=fake_save):
+                init_folder = app.state.settings["folder_by_actress"]
+                app.handle_input(b"4")
+                self.assertEqual(app.state.active_pane, "settings")
+                self.assertEqual(app.state.settings["folder_by_actress"], not init_folder)
+
+                app.handle_input(b"f")
+                self.assertEqual(app.state.settings["folder_by_actress"], init_folder)
+
+                init_res = app.state.settings["resolution"]
+                app.handle_input(b"2")
+                self.assertEqual(app.state.active_pane, "settings")
+                self.assertNotEqual(app.state.settings["resolution"], init_res)
+
+                init_threads = app.state.settings["threads"]
+                app.handle_input(b"3")
+                self.assertEqual(app.state.active_pane, "settings")
+                self.assertNotEqual(app.state.settings["threads"], init_threads)
+
+                app.handle_input(b"1")
+                self.assertEqual(app.state.active_pane, "settings")
+                self.assertEqual(app.state.modal_open, "settings_path")
+
+            self.assertEqual(len(saved_calls), 4)
+
+    def test_missav_tui_search_monotonic_sequencing_drops_stale_results(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            state = missav_tui.AppState(default_output=tmpdir)
+            worker = missav_tui.WorkerPool(state)
+
+            slow_started = threading.Event()
+            release_slow = threading.Event()
+            fast_done = threading.Event()
+
+            def fake_search(query, max_pages=6, doh_url=None, proxy=None):
+                if query == "slow":
+                    slow_started.set()
+                    release_slow.wait(timeout=3.0)
+                    return [{"code": "OLD-001", "title": "Old"}]
+                return [{"code": "NEW-001", "title": "New"}]
+
+            def fake_fetch_meta(_code):
+                fast_done.set()
+
+            with patch.object(missav_tui, "search_missav", side_effect=fake_search), \
+                 patch.object(worker, "fetch_metadata_async", side_effect=fake_fetch_meta):
+                worker.start_search("slow")
+                t_slow = worker.search_thread
+                self.assertTrue(slow_started.wait(timeout=2.0))
+
+                worker.start_search("fast")
+                t_fast = worker.search_thread
+                t_fast.join(timeout=2.0)
+                self.assertEqual(state.search_results[0]["code"], "NEW-001")
+
+                release_slow.set()
+                t_slow.join(timeout=2.0)
+
+            self.assertEqual(len(state.search_results), 1)
+            self.assertEqual(state.search_results[0]["code"], "NEW-001")
+
+    def test_hls_proxy_binds_ephemeral_port_in_start_without_toctou(self):
+        self.assertFalse(hasattr(HLSLoopbackProxy, "_find_free_port"))
+
+        async def _run():
+            proxy = HLSLoopbackProxy("https://surrit.com/dummy/playlist.m3u8")
+            self.assertEqual(proxy.port, 0)
+            with patch.object(proxy, "preload_playlist", new=AsyncMock(return_value=0.0)):
+                await proxy.start()
+                try:
+                    self.assertGreater(proxy.port, 1024)
+                finally:
+                    await proxy.stop()
+
+        asyncio.run(_run())
+
+    def test_execute_download_accepts_short_clip_above_64kb(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_mp4 = os.path.join(tmpdir, "short.mp4")
+            fake_proc = MagicMock()
+            fake_proc.returncode = 0
+            fake_proc.stdout = _FakeStreamReader([b"100%\n"])
+            fake_proc.wait = AsyncMock(return_value=0)
+
+            async def fake_exec(*_cmd, **_kwargs):
+                Path(out_mp4).write_bytes(b"a" * (500 * 1024))
+                return fake_proc
+
+            def only_nm3u8(name, explicit_path=None):
+                return r"C:\tools\N_m3u8DL-RE.exe" if "n_m3u8" in name.lower() or "n-m3u8" in name.lower() else None
+
+            with patch.object(missav_engine, "resolve_binary", side_effect=only_nm3u8), \
+                 patch.object(asyncio, "create_subprocess_exec", side_effect=fake_exec):
+                ok, path, _ = asyncio.run(
+                    missav_engine.execute_download(
+                        proxy_url="http://127.0.0.1:9999/playlist.m3u8",
+                        output_dir=tmpdir,
+                        filename="short",
+                    )
+                )
+            self.assertTrue(ok)
+            self.assertEqual(path, out_mp4)
+
+    def test_search_and_fetch_use_session_context_manager(self):
+        search_resp = SimpleNamespace(status_code=200, text="<html></html>")
+        fetch_resp = SimpleNamespace(
+            status_code=200,
+            text='<meta property="og:title" content="SSIS-123 Demo" />https://abc.surrit.com/12345678-1234-1234-1234-1234567890ab/playlist.m3u8',
+        )
+
+        sess_search = MagicMock()
+        sess_search.__enter__.return_value = sess_search
+        sess_search.get.return_value = search_resp
+
+        sess_fetch = MagicMock()
+        sess_fetch.__enter__.return_value = sess_fetch
+        sess_fetch.get.return_value = fetch_resp
+
+        with patch.object(missav_engine.requests, "Session", side_effect=[sess_search, sess_fetch]):
+            missav_engine.search_missav("SSIS", max_pages=1)
+            meta = missav_engine.fetch_missav_data("SSIS-123")
+
+        self.assertEqual(meta["code"], "SSIS-123")
+        sess_search.__enter__.assert_called_once()
+        sess_search.__exit__.assert_called_once()
+        sess_fetch.__enter__.assert_called_once()
+        sess_fetch.__exit__.assert_called_once()
 
 
 if __name__ == "__main__":

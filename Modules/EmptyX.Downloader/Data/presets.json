@@ -57,7 +57,9 @@
         "LeakGallery": {
           "Sort": "MostRecent",
           "MaxPages": 2,
-          "Force": false
+          "Force": false,
+          "SmartUpdate": true,
+          "AbortAfter": 5
         }
       }
     },
