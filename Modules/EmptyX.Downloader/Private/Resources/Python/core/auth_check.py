@@ -52,6 +52,16 @@ def _is_instagram_domain(domain: str) -> bool:
     return clean == "instagram.com" or clean.endswith(".instagram.com")
 
 
+def _mask_user_id(uid: Optional[str]) -> Optional[str]:
+    if not uid:
+        return None
+    if len(uid) <= 4:
+        return "*" * len(uid)
+    if len(uid) <= 6:
+        return f"{uid[:2]}****{uid[-1:]}"
+    return f"{uid[:4]}****{uid[-2:]}"
+
+
 def validate_netscape_cookies(
     cookie_path: str,
     now_ts: Optional[float] = None,
@@ -67,7 +77,10 @@ def validate_netscape_cookies(
         "has_sessionid": False,
         "has_ds_user_id": False,
         "has_csrftoken": False,
+        "ds_user_id": None,
+        "ds_user_id_masked": None,
         "cookie_expires_in_days": None,
+        "cookie_expires_in_hours": None,
         "warnings": warnings,
         "errors": errors,
     }
@@ -90,6 +103,7 @@ def validate_netscape_cookies(
 
     result["has_netscape_header"] = True
     found_cookies: Dict[str, int] = {}
+    found_values: Dict[str, str] = {}
     malformed_lines = 0
 
     for raw_line in lines:
@@ -125,12 +139,14 @@ def validate_netscape_cookies(
 
         if cookie_name not in found_cookies:
             found_cookies[cookie_name] = exp_ts
+            found_values[cookie_name] = value.strip()
         else:
             prev_ts = found_cookies[cookie_name]
             if exp_ts == 0 and prev_ts == 0:
                 continue
             if exp_ts > prev_ts:
                 found_cookies[cookie_name] = exp_ts
+                found_values[cookie_name] = value.strip()
 
     if malformed_lines > 0:
         warnings.append(f"Ignored {malformed_lines} malformed cookie line(s) in Netscape file.")
@@ -138,6 +154,11 @@ def validate_netscape_cookies(
     result["has_sessionid"] = "sessionid" in found_cookies
     result["has_ds_user_id"] = "ds_user_id" in found_cookies
     result["has_csrftoken"] = "csrftoken" in found_cookies
+
+    raw_uid = found_values.get("ds_user_id", "")
+    if raw_uid and re.fullmatch(r"\d+", raw_uid):
+        result["ds_user_id"] = raw_uid
+        result["ds_user_id_masked"] = _mask_user_id(raw_uid)
 
     if not result["has_ds_user_id"]:
         warnings.append("Missing recommended '.instagram.com' cookie 'ds_user_id'.")
@@ -151,7 +172,9 @@ def validate_netscape_cookies(
     session_exp = found_cookies["sessionid"]
     if session_exp > 0:
         days_left = round((session_exp - current_ts) / 86400.0, 2)
+        hours_left = round((session_exp - current_ts) / 3600.0, 2)
         result["cookie_expires_in_days"] = days_left
+        result["cookie_expires_in_hours"] = hours_left
         if session_exp <= current_ts:
             errors.append("Instagram 'sessionid' cookie has expired.")
             return result
@@ -419,6 +442,7 @@ def check_auth(
     skip_binary_check: bool = False,
     now_ts: Optional[float] = None,
     running_processes: Optional[List[str]] = None,
+    min_cookie_hours: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Run local and optional online pre-flight authentication diagnostics."""
     kind, eff_cookie, eff_browser = _resolve_effective_auth(cookies_file, browser_cookies, anonymous)
@@ -429,7 +453,10 @@ def check_auth(
     has_sessionid = False
     has_ds_user_id = False
     has_csrftoken = False
+    ds_user_id: Optional[str] = None
+    ds_user_id_masked: Optional[str] = None
     cookie_expires_in_days: Optional[float] = None
+    cookie_expires_in_hours: Optional[float] = None
     browser_name: Optional[str] = None
     browser_profile: Optional[str] = None
 
@@ -439,9 +466,21 @@ def check_auth(
         has_sessionid = cookie_res["has_sessionid"]
         has_ds_user_id = cookie_res["has_ds_user_id"]
         has_csrftoken = cookie_res["has_csrftoken"]
+        ds_user_id = cookie_res["ds_user_id"]
+        ds_user_id_masked = cookie_res["ds_user_id_masked"]
         cookie_expires_in_days = cookie_res["cookie_expires_in_days"]
+        cookie_expires_in_hours = cookie_res["cookie_expires_in_hours"]
         warnings.extend(cookie_res["warnings"])
         errors.extend(cookie_res["errors"])
+        if (
+            min_cookie_hours is not None
+            and cookie_expires_in_hours is not None
+            and cookie_expires_in_hours < float(min_cookie_hours)
+        ):
+            is_valid = False
+            errors.append(
+                f"Instagram 'sessionid' expires in {cookie_expires_in_hours:.1f}h (minimum required: {float(min_cookie_hours):.0f}h)."
+            )
         auth_mode = f"Cookie File ({eff_cookie})"
     elif kind == "Browser":
         browser_res = check_browser_session(eff_browser or "", running_processes=running_processes)
@@ -481,8 +520,18 @@ def check_auth(
             is_valid = False
             errors.append(scrub_secrets(online_res["message"]))
 
+    if ds_user_id:
+        session_key = f"uid:{ds_user_id}"
+    elif kind == "CookieFile" and eff_cookie:
+        session_key = f"cookies:{os.path.basename(eff_cookie)}"
+    elif eff_browser:
+        session_key = f"browser:{eff_browser.strip().lower()}"
+    else:
+        session_key = "anonymous"
+
     return {
         "is_valid": is_valid,
+        "session_key": session_key,
         "auth_kind": kind,
         "auth_mode": auth_mode,
         "cookie_path": eff_cookie,
@@ -492,7 +541,10 @@ def check_auth(
         "has_sessionid": has_sessionid,
         "has_ds_user_id": has_ds_user_id,
         "has_csrftoken": has_csrftoken,
+        "ds_user_id": ds_user_id,
+        "ds_user_id_masked": ds_user_id_masked,
         "cookie_expires_in_days": cookie_expires_in_days,
+        "cookie_expires_in_hours": cookie_expires_in_hours,
         "venv_gallery_dl_path": bin_info["venv_path"],
         "venv_gallery_dl_version": bin_info["venv_version"],
         "global_gallery_dl_version": bin_info["global_version"],
@@ -511,6 +563,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--online", action="store_true", help="Run live --simulate --range 1-1 check")
     parser.add_argument("--target", default="instagram", help="Target account/URL for --online check")
     parser.add_argument("--skip-binary-check", action="store_true", help="Skip gallery-dl binary version check")
+    parser.add_argument("--min-cookie-hours", type=float, default=None, help="Minimum required sessionid lifetime in hours")
     parser.add_argument("--json", action="store_true", help="Emit JSON output")
     return parser
 
@@ -525,6 +578,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         online=args.online,
         target=args.target,
         skip_binary_check=args.skip_binary_check,
+        min_cookie_hours=args.min_cookie_hours,
     )
     if args.json:
         print(json.dumps(report, indent=2, ensure_ascii=False))

@@ -326,3 +326,243 @@ Describe "Sync-Instagram :: Safety, Watchlist Filtering & State Updates (IMP-10)
         }
     }
 }
+
+Describe "Sync-Instagram :: Blueprint 01 Cookie Gate, Jitter & Mid-Batch Quota Stop" {
+    It "Aborts pre-flight with ExitCode 2 when cookie expires below InstagramMinCookieHours" {
+        InModuleScope "EmptyX.Downloader" {
+            $CookieFile = Join-Path $TestDrive "sync_stale_cookies.txt"
+            @(
+                "# Netscape HTTP Cookie File",
+                ".instagram.com`tTRUE`t/`tTRUE`t1999999999`tsessionid`ttok",
+                ".instagram.com`tTRUE`t/`tTRUE`t1999999999`tds_user_id`t123456789"
+            ) | Set-Content -Path $CookieFile -Encoding UTF8
+
+            $Cfg = @{
+                InstagramCookiePath      = $CookieFile
+                InstagramBrowser         = $null
+                InstagramMinCookieHours  = 48
+                InstagramAccountDelayMin = 15.0
+                InstagramAccountDelayMax = 45.0
+            }
+            Mock Get-DLConfig { param($Key) if ($Key) { return $Cfg[$Key] } return $Cfg }
+            Mock Get-SafetyStatus { return @{ IsBlocked = $false; Status = "Clean" } }
+            Mock Invoke-DLPython {
+                param([string[]]$ArgumentList)
+                if ($ArgumentList -contains "core.auth_check") {
+                    $global:LASTEXITCODE = 0
+                    return (@{
+                        is_valid                = $false
+                        session_key             = "uid:123456789"
+                        cookie_expires_in_hours = 12.0
+                        errors                  = @("Instagram 'sessionid' expires in 12.0h (minimum required: 48h).")
+                    } | ConvertTo-Json -Depth 4 -Compress)
+                }
+                throw "watchlist select must not run when cookie gate fails"
+            }
+            Mock Get-Instagram { throw "Get-Instagram must not run when cookie gate fails" }
+            Mock Write-Error {}
+
+            $Res = Sync-Instagram -PassThru
+            $Res.Success | Should -BeFalse
+            $Res.ExitCode | Should -Be 2
+            $Res.ErrorCategory | Should -Be "AUTH_REQUIRED"
+            $Res.StoppedEarly | Should -BeTrue
+        }
+    }
+
+    It "Sleeps with Get-IGJitterDelay between accounts and stops mid-batch when daily quota becomes exhausted" {
+        InModuleScope "EmptyX.Downloader" {
+            $Cfg = @{
+                InstagramCookiePath      = $null
+                InstagramBrowser         = "firefox"
+                InstagramMinCookieHours  = 48
+                InstagramAccountDelayMin = 15.0
+                InstagramAccountDelayMax = 45.0
+            }
+            $script:QuotaCalls = 0
+            $script:SyncedUsers = [System.Collections.Generic.List[string]]::new()
+
+            Mock Get-DLConfig { param($Key) if ($Key) { return $Cfg[$Key] } return $Cfg }
+            Mock Get-SafetyStatus { return @{ IsBlocked = $false; Status = "Clean" } }
+            Mock Get-IGJitterDelay { return 21.5 } -Verifiable
+            Mock Start-Sleep {} -Verifiable
+            Mock Get-SafetyQuota {
+                $script:QuotaCalls++
+                if ($script:QuotaCalls -le 2) {
+                    return @{ Date = "2026-11-27"; Downloaded = 490; Limit = 500; Remaining = 10; IsExhausted = $false; ResetAtUtc = "2026-11-28T00:00:00Z" }
+                }
+                return @{ Date = "2026-11-27"; Downloaded = 500; Limit = 500; Remaining = 0; IsExhausted = $true; ResetAtUtc = "2026-11-28T00:00:00Z" }
+            }
+            Mock Invoke-DLPython {
+                param([string[]]$ArgumentList)
+                $global:LASTEXITCODE = 0
+                if ($ArgumentList -contains "select") {
+                    return (@{
+                        path           = "C:\fake\ig_watchlist.json"
+                        exists         = $true
+                        defaults       = @{ content_types = @("posts"); smart_update = $true; account_delay = 5.0 }
+                        total_accounts = 3
+                        matched_count  = 3
+                        accounts       = @(
+                            @{ username = "user_one"; user_id = "1"; content_types = @("posts"); enabled = $true; tags = @(); last_synced_at = $null; smart_update = $true; account_delay = 5.0 },
+                            @{ username = "user_two"; user_id = "2"; content_types = @("posts"); enabled = $true; tags = @(); last_synced_at = $null; smart_update = $true; account_delay = 5.0 },
+                            @{ username = "user_three"; user_id = "3"; content_types = @("posts"); enabled = $true; tags = @(); last_synced_at = $null; smart_update = $true; account_delay = 5.0 }
+                        )
+                    } | ConvertTo-Json -Depth 6 -Compress)
+                }
+                return '{"updated":true}'
+            }
+            Mock Get-Instagram {
+                param([string[]]$Target)
+                $script:SyncedUsers.Add($Target[0])
+                $global:LASTEXITCODE = 0
+                return [PSCustomObject]@{ Targets = @($Target); Success = $true; ExitCode = 0; ErrorCategory = "OK"; Downloaded = 10; Results = @() }
+            }
+            Mock Write-Warning {}
+
+            $Res = Sync-Instagram -PassThru
+            $script:SyncedUsers.Count | Should -Be 2
+            $script:SyncedUsers[0] | Should -Be "user_one"
+            $script:SyncedUsers[1] | Should -Be "user_two"
+            $Res.StoppedEarly | Should -BeTrue
+            $Res.ExitCode | Should -Be 3
+            $Res.ErrorCategory | Should -Be "QUOTA_EXCEEDED"
+            Should -Invoke Get-IGJitterDelay -Times 1
+            Should -Invoke Start-Sleep -Times 1 -ParameterFilter { $Milliseconds -eq 21500 }
+        }
+    }
+}
+
+Describe "Sync-Instagram :: Blueprint 02 Auto-Skip, Mark-Failed & IncludeErrored" {
+    It "Forwards --include-errored to core.watchlist select and exposes SkippedErroredCount" {
+        InModuleScope "EmptyX.Downloader" {
+            $script:CapturedSelectArgs = @()
+            Mock Get-SafetyStatus { return @{ IsBlocked = $false; Status = "Clean" } }
+            Mock Invoke-DLPython {
+                param([string[]]$ArgumentList)
+                $script:CapturedSelectArgs = @($ArgumentList)
+                $global:LASTEXITCODE = 0
+                return (@{
+                    path                  = "C:\fake\ig_watchlist.json"
+                    exists                = $true
+                    defaults              = @{ content_types = @("posts"); smart_update = $true; account_delay = 5.0 }
+                    total_accounts        = 2
+                    matched_count         = 0
+                    skipped_errored_count = 2
+                    accounts              = @()
+                } | ConvertTo-Json -Depth 5 -Compress)
+            }
+            Mock Write-Warning {}
+
+            $Res1 = Sync-Instagram -PassThru
+            ($script:CapturedSelectArgs -join ' ') | Should -Not -Match '--include-errored'
+            $Res1.SkippedErroredCount | Should -Be 2
+
+            $null = Sync-Instagram -IncludeErrored -PassThru
+            ($script:CapturedSelectArgs -join ' ') | Should -Match '--include-errored'
+        }
+    }
+
+    It "Records mark-failed on PRIVATE_ACCOUNT and NOT_FOUND while continuing batch past PRIVATE_ACCOUNT" {
+        InModuleScope "EmptyX.Downloader" {
+            $script:MarkFailedCalls = [System.Collections.Generic.List[string]]::new()
+            $script:MarkSyncedCalls = [System.Collections.Generic.List[string]]::new()
+            $script:ProcessedUsers = [System.Collections.Generic.List[string]]::new()
+
+            Mock Get-SafetyStatus { return @{ IsBlocked = $false; Status = "Clean" } }
+            Mock Get-IGJitterDelay { return 0.0 }
+            Mock Start-Sleep {}
+            Mock Invoke-DLPython {
+                param([string[]]$ArgumentList)
+                $global:LASTEXITCODE = 0
+                if ($ArgumentList -contains 'select') {
+                    return (@{
+                        path                  = "C:\fake\ig_watchlist.json"
+                        exists                = $true
+                        defaults              = @{ content_types = @("posts"); smart_update = $true; account_delay = 5.0 }
+                        total_accounts        = 3
+                        matched_count         = 3
+                        skipped_errored_count = 0
+                        accounts              = @(
+                            @{ username = "priv_user"; user_id = "1"; content_types = @("posts"); enabled = $true; tags = @(); last_synced_at = $null; smart_update = $true; account_delay = 5.0 },
+                            @{ username = "missing_user"; user_id = "2"; content_types = @("posts"); enabled = $true; tags = @(); last_synced_at = $null; smart_update = $true; account_delay = 5.0 },
+                            @{ username = "healthy_user"; user_id = "3"; content_types = @("posts"); enabled = $true; tags = @(); last_synced_at = $null; smart_update = $true; account_delay = 5.0 }
+                        )
+                    } | ConvertTo-Json -Depth 6 -Compress)
+                }
+                if ($ArgumentList -contains 'mark-failed') {
+                    $script:MarkFailedCalls.Add(($ArgumentList -join ' '))
+                    return '{"updated":true}'
+                }
+                if ($ArgumentList -contains 'mark-synced') {
+                    $script:MarkSyncedCalls.Add(($ArgumentList -join ' '))
+                    return '{"updated":true}'
+                }
+            }
+            Mock Get-Instagram {
+                param([string[]]$Target)
+                $Name = $Target[0]
+                $script:ProcessedUsers.Add($Name)
+                if ($Name -eq 'priv_user') {
+                    $global:LASTEXITCODE = 2
+                    return [PSCustomObject]@{ Targets = @($Name); Success = $false; ExitCode = 2; ErrorCategory = "PRIVATE_ACCOUNT"; Results = @() }
+                }
+                if ($Name -eq 'missing_user') {
+                    $global:LASTEXITCODE = 1
+                    return [PSCustomObject]@{ Targets = @($Name); Success = $false; ExitCode = 1; ErrorCategory = "NOT_FOUND"; Results = @() }
+                }
+                $global:LASTEXITCODE = 0
+                return [PSCustomObject]@{ Targets = @($Name); Success = $true; ExitCode = 0; ErrorCategory = "OK"; Results = @([PSCustomObject]@{ username = $Name; user_id = "3" }) }
+            }
+
+            $Res = Sync-Instagram -PassThru
+            @($script:ProcessedUsers) | Should -Be @("priv_user", "missing_user", "healthy_user")
+            $Res.ProcessedCount | Should -Be 3
+            $Res.SucceededCount | Should -Be 1
+            $Res.FailedCount | Should -Be 2
+            $Res.StoppedEarly | Should -BeFalse
+
+            $script:MarkFailedCalls.Count | Should -Be 2
+            $script:MarkFailedCalls[0] | Should -Match '--username priv_user'
+            $script:MarkFailedCalls[0] | Should -Match '--error-category PRIVATE_ACCOUNT'
+            $script:MarkFailedCalls[1] | Should -Match '--username missing_user'
+            $script:MarkFailedCalls[1] | Should -Match '--error-category NOT_FOUND'
+
+            $script:MarkSyncedCalls.Count | Should -Be 1
+            $script:MarkSyncedCalls[0] | Should -Match '--username healthy_user'
+        }
+    }
+
+    It "Never calls mark-failed during -DryRun" {
+        InModuleScope "EmptyX.Downloader" {
+            Mock Get-SafetyStatus { return @{ IsBlocked = $false; Status = "Clean" } }
+            Mock Invoke-DLPython {
+                param([string[]]$ArgumentList)
+                if ($ArgumentList -contains 'mark-failed') {
+                    throw "mark-failed must not run during -DryRun"
+                }
+                $global:LASTEXITCODE = 0
+                return (@{
+                    path                  = "C:\fake\ig_watchlist.json"
+                    exists                = $true
+                    defaults              = @{ content_types = @("posts"); smart_update = $true; account_delay = 5.0 }
+                    total_accounts        = 1
+                    matched_count         = 1
+                    skipped_errored_count = 0
+                    accounts              = @(
+                        @{ username = "missing_dry"; user_id = $null; content_types = @("posts"); enabled = $true; tags = @(); last_synced_at = $null; smart_update = $true; account_delay = 5.0 }
+                    )
+                } | ConvertTo-Json -Depth 6 -Compress)
+            }
+            Mock Get-Instagram {
+                param([string[]]$Target)
+                $global:LASTEXITCODE = 1
+                return [PSCustomObject]@{ Targets = @($Target); Success = $false; ExitCode = 1; ErrorCategory = "NOT_FOUND"; Results = @() }
+            }
+
+            $Res = Sync-Instagram -DryRun -PassThru
+            $Res.FailedCount | Should -Be 1
+            Should -Invoke Invoke-DLPython -Times 1 -Exactly
+        }
+    }
+}

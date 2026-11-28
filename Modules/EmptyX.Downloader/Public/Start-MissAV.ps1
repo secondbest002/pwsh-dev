@@ -67,16 +67,7 @@ function Start-MissAV {
         }
 
         # 3. Resolve Default Storage Path and Quality
-        if (-not $Output) {
-            $SavedJAVPath = Get-DLConfig -Key "JAVStoragePath" -ErrorAction SilentlyContinue
-            if ($SavedJAVPath) {
-                $Output = $SavedJAVPath
-            }
-            else {
-                $DefaultRoot = Get-DLConfig -Key "DefaultPath" -ErrorAction SilentlyContinue
-                $Output = if ($DefaultRoot) { Join-Path $DefaultRoot "Videos" } else { "E:\IDM\Videos" }
-            }
-        }
+        $Output = Resolve-MissAVStoragePath -Output $Output
 
         if (-not $PSBoundParameters.ContainsKey('Resolution')) {
             $SavedQuality = Get-DLConfig -Key "JAVPreferredQuality" -ErrorAction SilentlyContinue
@@ -90,13 +81,15 @@ function Start-MissAV {
             try {
                 $Clip = Get-Clipboard
                 if ($Clip) {
-                    $RegexMatches = [regex]::Matches($Clip, '([a-zA-Z0-9]+-[a-zA-Z0-9]+|https?://[^\s]+missav[^\s]+)')
+                    $RegexMatches = [regex]::Matches($Clip, '(?i)(https?://[^\s]*missav[^\s]+|\b(?:FC2-PPV-\d{5,8}|[a-zA-Z]{2,6}-\d{2,7})\b)')
                     if ($RegexMatches.Count -gt 0) {
                         $Search = $RegexMatches[0].Value
                     }
                 }
             }
-            catch {}
+            catch {
+                Write-Verbose "[MissAV] Failed to read clipboard: $_"
+            }
         }
 
         # 5. Build CLI Arguments

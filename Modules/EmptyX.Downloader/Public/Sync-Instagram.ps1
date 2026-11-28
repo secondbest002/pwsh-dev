@@ -25,6 +25,10 @@ function Sync-Instagram {
     .PARAMETER Force
         Bypass active Instagram Safety cooldown checks and forward -Force to Get-Instagram.
 
+    .PARAMETER IncludeErrored
+        Include accounts marked with terminal error categories (PRIVATE_ACCOUNT, NOT_FOUND)
+        instead of auto-skipping them.
+
     .PARAMETER Path
         Path to ig_watchlist.json (defaults to %APPDATA%\EmptyX\Downloader\ig_watchlist.json).
 
@@ -50,15 +54,47 @@ function Sync-Instagram {
 
         [switch]$Force,
 
+        [switch]$IncludeErrored,
+
         [string]$Path = [System.IO.Path]::Combine($env:APPDATA, "EmptyX", "Downloader", "ig_watchlist.json"),
 
         [switch]$PassThru
     )
 
+    $EffectiveCookies = $null
+    $EffectiveBrowser = $null
+    if (Get-Command Get-DLConfig -ErrorAction SilentlyContinue) {
+        $CfgCookie = Get-DLConfig -Key "InstagramCookiePath"
+        $CfgBrowser = Get-DLConfig -Key "InstagramBrowser"
+        if ($CfgCookie -and (Test-Path $CfgCookie -PathType Leaf)) {
+            $EffectiveCookies = $CfgCookie
+        }
+        elseif ($CfgBrowser) {
+            $EffectiveBrowser = $CfgBrowser.Trim().ToLowerInvariant()
+        }
+    }
+
+    $SessionKey = "anonymous"
+    if ($EffectiveCookies) {
+        $SessionKey = "cookies:$([System.IO.Path]::GetFileName($EffectiveCookies))"
+        try {
+            $RawCookies = Get-Content -Path $EffectiveCookies -Raw -Encoding UTF8 -ErrorAction Stop
+            if ($RawCookies -match '(?m)^(?:#HttpOnly_)?\.?instagram\.com\t[^\t]*\t[^\t]*\t[^\t]*\t[^\t]*\tds_user_id\t(\d+)\s*$') {
+                $SessionKey = "uid:$($Matches[1])"
+            }
+        }
+        catch {
+            Write-Verbose "[Sync-Instagram] Unable to inspect ds_user_id in ${EffectiveCookies}: $_"
+        }
+    }
+    elseif ($EffectiveBrowser) {
+        $SessionKey = "browser:$EffectiveBrowser"
+    }
+
     if (-not $Force -and (Get-Command Get-SafetyStatus -ErrorAction SilentlyContinue)) {
-        $Safety = Get-SafetyStatus -Platform "Instagram"
+        $Safety = Get-SafetyStatus -Platform "Instagram" -SessionKey $SessionKey
         if ($Safety.IsBlocked) {
-            Write-Warning "Sync-Instagram blocked by active Instagram safety cooldown ($($Safety.Type): $($Safety.Reason)). Use -Force to override."
+            Write-Warning "Sync-Instagram blocked by active Instagram safety cooldown ($($Safety.Status): $($Safety.Reason)). Use -Force to override."
             Write-Error "Execution blocked by Instagram safety system."
             $global:LASTEXITCODE = 3
             if ($PassThru) {
@@ -67,17 +103,66 @@ function Sync-Instagram {
                     ExitCode       = 3
                     ErrorCategory  = "SAFETY_BLOCKED"
                     WatchlistPath  = $Path
-                    MatchedCount   = 0
-                    ProcessedCount = 0
-                    SucceededCount = 0
-                    FailedCount    = 0
-                    StoppedEarly   = $true
+                    MatchedCount        = 0
+                    ProcessedCount      = 0
+                    SucceededCount      = 0
+                    FailedCount         = 0
+                    SkippedErroredCount = 0
+                    StoppedEarly        = $true
                     StopReason     = $Safety.Reason
                     DryRun         = [bool]$DryRun
                     Results        = @()
                 }
             }
             return
+        }
+    }
+
+    if (-not $DryRun -and -not $Force -and $EffectiveCookies) {
+        $MinHoursCfg = if (Get-Command Get-DLConfig -ErrorAction SilentlyContinue) { Get-DLConfig -Key "InstagramMinCookieHours" } else { $null }
+        $MinHours = if ($null -ne $MinHoursCfg) { [double]$MinHoursCfg } else { 48.0 }
+        if ($MinHours -gt 0 -and (Get-Command Invoke-DLPython -ErrorAction SilentlyContinue)) {
+            $InvariantGate = [System.Globalization.CultureInfo]::InvariantCulture
+            $global:LASTEXITCODE = 0
+            $RawAuth = @(Invoke-DLPython -ArgumentList @(
+                    "-m", "core.auth_check",
+                    "--cookies", $EffectiveCookies,
+                    "--min-cookie-hours", $MinHours.ToString($InvariantGate),
+                    "--skip-binary-check",
+                    "--json"
+                ))
+            $AuthJson = ($RawAuth | ForEach-Object { if ($null -ne $_) { $_.ToString() } }) -join "`n"
+            if (-not [string]::IsNullOrWhiteSpace($AuthJson)) {
+                try {
+                    $AuthReport = $AuthJson | ConvertFrom-Json -ErrorAction Stop
+                    if ($null -ne $AuthReport -and $AuthReport.is_valid -eq $false) {
+                        $AuthErr = if ($AuthReport.errors) { (@($AuthReport.errors) -join "; ") } else { "Instagram sessionid cookie failed minimum freshness threshold (${MinHours}h)." }
+                        Write-Error $AuthErr
+                        $global:LASTEXITCODE = 2
+                        if ($PassThru) {
+                            return [PSCustomObject]@{
+                                Success        = $false
+                                ExitCode       = 2
+                                ErrorCategory  = "AUTH_REQUIRED"
+                                WatchlistPath  = $Path
+                                MatchedCount        = 0
+                                ProcessedCount      = 0
+                                SucceededCount      = 0
+                                FailedCount         = 0
+                                SkippedErroredCount = 0
+                                StoppedEarly        = $true
+                                StopReason     = $AuthErr
+                                DryRun         = [bool]$DryRun
+                                Results        = @()
+                            }
+                        }
+                        return
+                    }
+                }
+                catch {
+                    Write-Verbose "[Sync-Instagram] Unable to parse core.auth_check output: $_"
+                }
+            }
         }
     }
 
@@ -90,6 +175,9 @@ function Sync-Instagram {
     if ($PSBoundParameters.ContainsKey('OnlyStaleHours')) {
         $SelectArgs.Add("--only-stale-hours")
         $SelectArgs.Add($OnlyStaleHours.ToString([System.Globalization.CultureInfo]::InvariantCulture))
+    }
+    if ($IncludeErrored) {
+        $SelectArgs.Add("--include-errored")
     }
 
     $global:LASTEXITCODE = 0
@@ -107,11 +195,12 @@ function Sync-Instagram {
                 ExitCode       = $ErrExit
                 ErrorCategory  = "WATCHLIST_ERROR"
                 WatchlistPath  = $Path
-                MatchedCount   = 0
-                ProcessedCount = 0
-                SucceededCount = 0
-                FailedCount    = 0
-                StoppedEarly   = $true
+                MatchedCount        = 0
+                ProcessedCount      = 0
+                SucceededCount      = 0
+                FailedCount         = 0
+                SkippedErroredCount = 0
+                StoppedEarly        = $true
                 StopReason     = "core.watchlist select failed"
                 DryRun         = [bool]$DryRun
                 Results        = @()
@@ -132,11 +221,12 @@ function Sync-Instagram {
                 ExitCode       = 1
                 ErrorCategory  = "WATCHLIST_PARSE_ERROR"
                 WatchlistPath  = $Path
-                MatchedCount   = 0
-                ProcessedCount = 0
-                SucceededCount = 0
-                FailedCount    = 0
-                StoppedEarly   = $true
+                MatchedCount        = 0
+                ProcessedCount      = 0
+                SucceededCount      = 0
+                FailedCount         = 0
+                SkippedErroredCount = 0
+                StoppedEarly        = $true
                 StopReason     = $_.Exception.Message
                 DryRun         = [bool]$DryRun
                 Results        = @()
@@ -149,6 +239,10 @@ function Sync-Instagram {
     if ($null -ne $Selection.accounts) {
         $Accounts = @($Selection.accounts)
     }
+    $SkippedErroredCount = if ($null -ne $Selection.skipped_errored_count) { [int]$Selection.skipped_errored_count } else { 0 }
+    if ($SkippedErroredCount -gt 0 -and -not $IncludeErrored) {
+        Write-Verbose "[Sync-Instagram] Auto-skipped $SkippedErroredCount terminal-errored account(s). Use -IncludeErrored to retry."
+    }
 
     if ($Accounts.Count -eq 0) {
         if ($Selection.exists -eq $false) {
@@ -160,18 +254,19 @@ function Sync-Instagram {
         $global:LASTEXITCODE = 0
         if ($PassThru) {
             return [PSCustomObject]@{
-                Success        = $true
-                ExitCode       = 0
-                ErrorCategory  = "OK"
-                WatchlistPath  = $Path
-                MatchedCount   = 0
-                ProcessedCount = 0
-                SucceededCount = 0
-                FailedCount    = 0
-                StoppedEarly   = $false
-                StopReason     = $null
-                DryRun         = [bool]$DryRun
-                Results        = @()
+                Success             = $true
+                ExitCode            = 0
+                ErrorCategory       = "OK"
+                WatchlistPath       = $Path
+                MatchedCount        = 0
+                ProcessedCount      = 0
+                SucceededCount      = 0
+                FailedCount         = 0
+                SkippedErroredCount = $SkippedErroredCount
+                StoppedEarly        = $false
+                StopReason          = $null
+                DryRun              = [bool]$DryRun
+                Results             = @()
             }
         }
         return
@@ -185,9 +280,37 @@ function Sync-Instagram {
     $StopReason = $null
     $LastFailureCode = 0
 
+    $MinDelayCfg = if (Get-Command Get-DLConfig -ErrorAction SilentlyContinue) { Get-DLConfig -Key "InstagramAccountDelayMin" } else { $null }
+    $MaxDelayCfg = if (Get-Command Get-DLConfig -ErrorAction SilentlyContinue) { Get-DLConfig -Key "InstagramAccountDelayMax" } else { $null }
+    $MinInterDelay = if ($null -ne $MinDelayCfg) { [double]$MinDelayCfg } else { 15.0 }
+    $MaxInterDelay = if ($null -ne $MaxDelayCfg) { [double]$MaxDelayCfg } else { 45.0 }
+
     foreach ($Account in $Accounts) {
         $Username = [string]$Account.username
         if ([string]::IsNullOrWhiteSpace($Username)) { continue }
+
+        if (-not $DryRun -and -not $Force -and (Get-Command Get-SafetyQuota -ErrorAction SilentlyContinue)) {
+            $CurrentQuota = Get-SafetyQuota -Platform "Instagram" -SessionKey $SessionKey
+            if ($null -ne $CurrentQuota -and $CurrentQuota.IsExhausted) {
+                $StoppedEarly = $true
+                $StopReason = "Daily Instagram quota exhausted ($($CurrentQuota.Downloaded)/$($CurrentQuota.Limit)) for session '$SessionKey'"
+                $LastFailureCode = 3
+                Write-Warning "Stopping Sync-Instagram batch early before '$Username': $StopReason"
+                break
+            }
+        }
+
+        if ($ProcessedCount -gt 0 -and -not $DryRun) {
+            $JitterSec = if (Get-Command Get-IGJitterDelay -ErrorAction SilentlyContinue) {
+                Get-IGJitterDelay -MinSeconds $MinInterDelay -MaxSeconds $MaxInterDelay
+            }
+            else {
+                $MinInterDelay
+            }
+            if ($JitterSec -gt 0) {
+                Start-Sleep -Milliseconds ([int][Math]::Round($JitterSec * 1000))
+            }
+        }
 
         $IgParams = @{
             Target   = @($Username)
@@ -262,7 +385,35 @@ function Sync-Instagram {
         else {
             $FailedCount++
             $LastFailureCode = if ($AcctExit -ne 0) { $AcctExit } else { 1 }
-            if ($AcctExit -in @(2, 3)) {
+            $AcctCategory = if ($null -ne $AcctRes -and $AcctRes.ErrorCategory) {
+                [string]$AcctRes.ErrorCategory
+            }
+            elseif ($AcctExit -eq 3) {
+                "RATE_LIMITED"
+            }
+            elseif ($AcctExit -eq 2) {
+                "AUTH_REQUIRED"
+            }
+            else {
+                "EXECUTION_ERROR"
+            }
+
+            if (-not $DryRun) {
+                $MarkFailArgs = @(
+                    "-m", "core.watchlist", "mark-failed",
+                    "--path", $Path,
+                    "--username", $Username,
+                    "--error-category", $AcctCategory
+                )
+                $global:LASTEXITCODE = 0
+                $null = Invoke-DLPython -ArgumentList $MarkFailArgs
+                if ($LASTEXITCODE -ne 0) {
+                    Write-Warning "Failed recording failure state ($AcctCategory) for '$Username' in '$Path'."
+                }
+            }
+
+            $ShouldStopEarly = ($AcctExit -eq 3) -or ($AcctExit -eq 2 -and $AcctCategory -ne "PRIVATE_ACCOUNT")
+            if ($ShouldStopEarly) {
                 $StoppedEarly = $true
                 $StopReason = if ($AcctExit -eq 3) { "Rate limited (exit code 3)" } else { "Authentication required (exit code 2)" }
                 Write-Warning "Stopping Sync-Instagram batch early after '$Username': $StopReason"
@@ -276,18 +427,19 @@ function Sync-Instagram {
 
     if ($PassThru) {
         return [PSCustomObject]@{
-            Success        = ($FinalExit -eq 0)
-            ExitCode       = $FinalExit
-            ErrorCategory  = if ($FinalExit -eq 3) { "RATE_LIMITED" } elseif ($FinalExit -eq 2) { "AUTH_REQUIRED" } elseif ($FinalExit -ne 0) { "PARTIAL_FAILURE" } else { "OK" }
-            WatchlistPath  = $Path
-            MatchedCount   = $Accounts.Count
-            ProcessedCount = $ProcessedCount
-            SucceededCount = $SucceededCount
-            FailedCount    = $FailedCount
-            StoppedEarly   = $StoppedEarly
-            StopReason     = $StopReason
-            DryRun         = [bool]$DryRun
-            Results        = @($Results.ToArray())
+            Success             = ($FinalExit -eq 0)
+            ExitCode            = $FinalExit
+            ErrorCategory       = if ($FinalExit -eq 3 -and $StopReason -match 'quota') { "QUOTA_EXCEEDED" } elseif ($FinalExit -eq 3) { "RATE_LIMITED" } elseif ($FinalExit -eq 2 -and $StoppedEarly) { "AUTH_REQUIRED" } elseif ($FinalExit -ne 0) { "PARTIAL_FAILURE" } else { "OK" }
+            WatchlistPath       = $Path
+            MatchedCount        = $Accounts.Count
+            ProcessedCount      = $ProcessedCount
+            SucceededCount      = $SucceededCount
+            FailedCount         = $FailedCount
+            SkippedErroredCount = $SkippedErroredCount
+            StoppedEarly        = $StoppedEarly
+            StopReason          = $StopReason
+            DryRun              = [bool]$DryRun
+            Results             = @($Results.ToArray())
         }
     }
 }

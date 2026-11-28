@@ -21,22 +21,37 @@ function Find-MissAV {
         [ValidateSet("best", "1080p", "720p", "480p")]
         [string]$Resolution = "best",
 
+        [int]$Threads = 16,
+
         [switch]$Metadata,
 
         [switch]$FolderByActress,
 
         [switch]$Open,
 
-        [switch]$Play
+        [switch]$Play,
+
+        [string]$ToolPath,
+
+        [string]$Proxy,
+
+        [string]$DoHUrl = "https://cloudflare-dns.com/dns-query",
+
+        [switch]$PassThru
     )
 
     process {
         Get-MissAV -Search $Query `
             -Output $Output `
             -Resolution $Resolution `
+            -Threads $Threads `
             -Metadata:$Metadata `
             -FolderByActress:$FolderByActress `
             -Open:$Open `
-            -Play:$Play
+            -Play:$Play `
+            -ToolPath $ToolPath `
+            -Proxy $Proxy `
+            -DoHUrl $DoHUrl `
+            -PassThru:$PassThru
     }
 }

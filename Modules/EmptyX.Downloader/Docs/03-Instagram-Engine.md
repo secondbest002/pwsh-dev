@@ -1,6 +1,6 @@
 # Instagram Downloader Engine Manual
 
-> **Commands**: `Get-Instagram` (`ig`, `ig-archive`) | `Sync-Instagram` (`ig-sync`) | `Get-IGHarvest` (`igh`)  
+> **Commands**: `Get-Instagram` (`ig`, `ig-archive`) | `Start-IGTUI` (`ig-tui`) | `Manage-IGWatchlist` (`ig-watch`) | `Sync-Instagram` (`ig-sync`) | `Get-IGHarvest` (`igh`)  
 > **Auth & Maintenance**: `Set-IGAuth` (`ig-auth`) | `Get-IGAuth` (`ig-status`) | `Test-IGAuth` (`ig-check`) | `Update-DLTools` (`dl-update`)  
 > **Engine**: `gallery-dl` (Single-Process Specialist Core in `.venv`) + `instaloader` (Followings Discovery)  
 > **Status**: Operational (Verified)
@@ -35,13 +35,51 @@ ig "username" -MaxItems 25
 ig "username" -DryRun
 ```
 
-### Declarative Watchlist Sync (`Sync-Instagram` / `ig-sync`)
-Sync enabled watchlist accounts configured in `%APPDATA%\EmptyX\Downloader\ig_watchlist.json`:
+### Declarative Watchlist Management & Sync (`Manage-IGWatchlist` / `ig-watch` & `Sync-Instagram` / `ig-sync`)
+Manage `%APPDATA%\EmptyX\Downloader\ig_watchlist.json` declaratively via `Manage-IGWatchlist` (`ig-watch`) and sync queued accounts with `Sync-Instagram` (`ig-sync`):
 ```powershell
+# Initialize, add, list, and toggle entries
+ig-watch Init
+ig-watch Add nasa -Tags "space,daily" -Types Posts,Reels
+ig-watch List -Tag daily -IncludeDisabled
+ig-watch Disable nasa
+ig-watch Enable nasa    # Clears terminal error state (PRIVATE_ACCOUNT / NOT_FOUND)
+ig-watch Remove nasa
+
+# Stage followings safely (enabled = false by default unless -EnableImported)
+ig-watch ImportFollowings -SourceUser "my_curator_account" -Limit 50 -Tags "curated"
+ig-watch ImportFollowings -FromFile ".\followings.txt" -Tags "curated"
+
+# Sync queue (oldest-first ordering: null -> oldest last_synced_at -> newest)
 ig-sync
 ig-sync -Tag daily -OnlyStaleHours 24
+ig-sync -IncludeErrored    # Retry accounts marked PRIVATE_ACCOUNT / NOT_FOUND
 ig-sync -DryRun -EmergencyMode
 ```
+* **Oldest-First Queue Ordering**: `core/watchlist.py` orders matched accounts by `(last_synced_at is not None, last_synced_at_utc, username.lower())` so never-synced and stalest accounts run first after interrupted batches.
+* **Terminal Error Auto-Skip**: `Sync-Instagram` records failures via `core.watchlist mark-failed`. Accounts with `PRIVATE_ACCOUNT` or `NOT_FOUND` are auto-skipped on future `ig-sync` runs until re-enabled via `ig-watch Enable <user>` or explicitly retried with `-IncludeErrored`. Transient errors (`RATE_LIMITED`, `AUTH_REQUIRED`, `EXECUTION_ERROR`) increment `consecutive_failures` without auto-skipping.
+
+### Interactive TUI Dashboard (`Start-IGTUI` / `ig-tui` & `ig -Interactive`)
+Launch the 3-pane Rich interactive dashboard displaying auth/cookie TTL, `Safety.ps1` quota & cooldown status, watchlist selection, SQLite archive counts, tab toggles, and live rip monitoring:
+```powershell
+ig-tui
+ig -Interactive
+ig-tui -Target "nasa" -DryRun
+```
+| Key | Action |
+|:---|:---|
+| `Up`/`Down`, `j`/`k`, `Home`/`End`, `PgUp`/`PgDn` | Navigate watchlist with dynamic viewport scrolling |
+| `Space` | Toggle account selection |
+| `a` | Select all enabled non-errored accounts |
+| `/` | Live filter watchlist by handle or tag (`Enter` locks filter, `Esc` clears) |
+| `e` | Enable disabled account or clear `PRIVATE_ACCOUNT` / `NOT_FOUND` terminal error |
+| `o` | Cycle sort order (`watchlist` → `oldest` → `archived`) |
+| `1`–`5` | Toggle content tabs (`Posts`, `Reels`, `Stories`, `Highlights`, `Tagged`) |
+| `m` / `v` | Toggle `SmartUpdate` / `DryRun` mode |
+| `+` | Open quick-add username/URL modal with normalized duplicate preview |
+| `c` | Refresh auth & safety status |
+| `s` / `d` | Start live rip / dry-run rip for selected accounts |
+| `x` / `q` | Request graceful stop after current account / quit when idle |
 
 ## Parameters (`Get-Instagram`)
 
@@ -73,10 +111,11 @@ ig-sync -DryRun -EmergencyMode
 
 ## Safety, Observability & `.venv` Architecture
 1. **Isolated `.venv` Tooling (`Update-DLTools` / `dl-update`)**: `EmptyX.Downloader` executes `Private\Resources\Python\.venv\Scripts\gallery-dl.exe` and `instaloader` synced via `.venv\.requirements.sha256` (lazy-loaded on first Python call so `Import-Module` stays fast). Upgrade `.venv` packages cleanly with `Update-DLTools` (`dl-update`) rather than updating global `gallery-dl` alone.
-2. **Pre-Flight Safety Guard (`Safety.ps1`)**: `Get-Instagram` and `Sync-Instagram` check `Get-SafetyStatus -Platform Instagram` before starting (override with `-Force`) and `Get-Instagram` automatically records a `VelocityLimit` (1-hour cooldown) strike when `gallery-dl` returns HTTP `429` or challenge/checkpoint errors (exit code `3`). Clear cooldowns manually with `Reset-SafetyStatus -Platform Instagram`.
-3. **8-Tier Error Classification & Short-Circuiting**: Distinguishes `AUTH_REQUIRED` (exit `2`), `COOKIE_ACCESS_ERROR` (exit `2`), `RATE_LIMITED` (exit `3`), `PRIVATE_ACCOUNT` (exit `2`), `NOT_FOUND` (exit `1`), `INPUT_ERROR` (exit `1`), and `EXECUTION_ERROR` (exit `1`), short-circuiting remaining batch targets on auth or rate-limit failures.
-4. **Scrubbed Daily Diagnostic Logs**: Failure traces in `%APPDATA%\EmptyX\Downloader\logs\ig-YYYYMMDD.log` (14-day retention) automatically redact `sessionid`, `csrftoken`, `ds_user_id`, and `Cookie`/`Authorization` headers.
-5. **Identity & History Sync**: `accounts.json` tracks numeric Instagram `user_id` values to detect username renames; `history.json` deduplicates by `(Platform, VideoId)` and automatically reloads on disk timestamp/size changes between PowerShell and Python.
+2. **Pre-Flight Safety & Quota Guard (`Safety.ps1`)**: `Get-Instagram` and `Sync-Instagram` isolate safety state and daily UTC download quotas per session (`ds_user_id` or browser profile `SessionKey`) via `Get-SafetyStatus` and `Get-SafetyQuota` (default limits: `InstagramDailyItemLimit = 500`, `InstagramSessionItemLimit = 200`; override with `-Force`). `New-SafetyStrike` records `VelocityLimit` strikes (exit code `3`) and auto-escalates 3 strikes within a rolling 24-hour window to a 24-hour `SoftBan`. Clear cooldowns manually with `Reset-SafetyStatus -Platform Instagram -SessionKey <key>`.
+3. **Batch Cookie Freshness Gate & Inter-Account Jitter**: Multi-target `Get-Instagram` and `Sync-Instagram` runs validate `sessionid` expiry against `InstagramMinCookieHours` (default `48` hours) before downloading and apply randomized inter-account delays via `Get-IGJitterDelay` (`InstagramAccountDelayMin = 15.0`s to `InstagramAccountDelayMax = 45.0`s).
+4. **8-Tier Error Classification & Short-Circuiting**: Distinguishes `AUTH_REQUIRED` (exit `2`), `COOKIE_ACCESS_ERROR` (exit `2`), `RATE_LIMITED` / `QUOTA_EXCEEDED` (exit `3`), `PRIVATE_ACCOUNT` (exit `2`), `NOT_FOUND` (exit `1`), `INPUT_ERROR` (exit `1`), and `EXECUTION_ERROR` (exit `1`), short-circuiting remaining batch targets on auth, quota, or rate-limit failures.
+5. **Scrubbed Daily Diagnostic Logs**: Failure traces in `%APPDATA%\EmptyX\Downloader\logs\ig-YYYYMMDD.log` (14-day retention) automatically redact `sessionid`, `csrftoken`, `ds_user_id`, and `Cookie`/`Authorization` headers.
+6. **Identity & History Sync**: `accounts.json` tracks numeric Instagram `user_id` values to detect username renames; `history.json` deduplicates by `(Platform, VideoId)` and automatically reloads on disk timestamp/size changes between PowerShell and Python.
 
 ## Important Considerations
 - **Authentication**: Required for Stories, Highlights, Private Profiles, and reliable profile resolution. Configure with `Set-IGAuth` (`ig-auth`), inspect with `Get-IGAuth` (`ig-status`), and validate locally or live with `Test-IGAuth` (`ig-check`).

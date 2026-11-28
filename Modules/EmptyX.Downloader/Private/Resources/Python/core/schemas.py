@@ -91,6 +91,9 @@ try:
         enabled: bool = True
         tags: List[str] = Field(default_factory=list)
         last_synced_at: Optional[str] = None
+        last_error_category: Optional[str] = None
+        last_error_at: Optional[str] = None
+        consecutive_failures: int = 0
 
         @field_validator("username")
         @classmethod
@@ -213,10 +216,14 @@ except ImportError:
         enabled: bool = True
         tags: List[str] = field(default_factory=list)
         last_synced_at: Optional[str] = None
+        last_error_category: Optional[str] = None
+        last_error_at: Optional[str] = None
+        consecutive_failures: int = 0
 
         def __post_init__(self) -> None:
             self.username = _normalize_required_str(self.username, "username", strip_at=True)
             self.tags = [str(t).strip() for t in (self.tags or []) if str(t).strip()]
+            self.consecutive_failures = int(self.consecutive_failures or 0)
 
         @classmethod
         def model_validate(cls, data: Any) -> "WatchlistEntry":

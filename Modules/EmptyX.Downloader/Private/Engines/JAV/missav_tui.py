@@ -80,7 +80,9 @@ try:
         save_cover_and_nfo,
         resolve_binary,
         get_default_headers,
-        read_process_lines,
+        resolve_stream_target,
+        build_output_paths,
+        execute_download,
     )
 except ImportError as e:
     print(f"Error importing missav_engine: {e}")
@@ -164,9 +166,9 @@ def suspend_process(pid: int) -> bool:
     """Suspends target process on Windows via ntdll!NtSuspendProcess."""
     if not pid:
         return False
-    PROCESS_ALL_ACCESS = 0x1F0FFF
+    PROCESS_SUSPEND_RESUME = 0x0800
     try:
-        h_proc = ctypes.windll.kernel32.OpenProcess(PROCESS_ALL_ACCESS, False, pid)
+        h_proc = ctypes.windll.kernel32.OpenProcess(PROCESS_SUSPEND_RESUME, False, pid)
         if h_proc:
             try:
                 status = ctypes.windll.ntdll.NtSuspendProcess(h_proc)
@@ -182,9 +184,9 @@ def resume_process(pid: int) -> bool:
     """Resumes target process on Windows via ntdll!NtResumeProcess."""
     if not pid:
         return False
-    PROCESS_ALL_ACCESS = 0x1F0FFF
+    PROCESS_SUSPEND_RESUME = 0x0800
     try:
-        h_proc = ctypes.windll.kernel32.OpenProcess(PROCESS_ALL_ACCESS, False, pid)
+        h_proc = ctypes.windll.kernel32.OpenProcess(PROCESS_SUSPEND_RESUME, False, pid)
         if h_proc:
             try:
                 status = ctypes.windll.ntdll.NtResumeProcess(h_proc)
@@ -306,6 +308,8 @@ def get_windows_clipboard() -> str:
 # =============================================================================
 
 class AppState:
+    MAX_METADATA_CACHE = 200
+
     def __init__(self, initial_query: str = "", default_output: str = "E:\\IDM\\Videos"):
         self.lock = threading.RLock()
 
@@ -361,6 +365,14 @@ class AppState:
         self.status_msg = "Ready"
         self.status_type = "info"  # 'info', 'success', 'warning', 'error'
         self.spinner_frame = 0
+
+    def put_metadata_cache(self, code: str, meta: Dict[str, Any]):
+        clean_code = code.upper()
+        with self.lock:
+            if clean_code not in self.metadata_cache and len(self.metadata_cache) >= self.MAX_METADATA_CACHE:
+                oldest_key = next(iter(self.metadata_cache))
+                del self.metadata_cache[oldest_key]
+            self.metadata_cache[clean_code] = meta
 
     def cycle_pane(self, forward: bool = True):
         with self.lock:
@@ -557,8 +569,8 @@ class WorkerPool:
                     doh_url=self.state.settings["doh_url"],
                     proxy=self.state.settings["proxy"] or None
                 )
+                self.state.put_metadata_cache(clean_code, meta)
                 with self.state.lock:
-                    self.state.metadata_cache[clean_code] = meta
                     self.state.is_fetching_meta = False
             except Exception:
                 with self.state.lock:
@@ -567,19 +579,33 @@ class WorkerPool:
         self.meta_thread = threading.Thread(target=_meta_job, daemon=True)
         self.meta_thread.start()
 
-    def fetch_poster_async(self, code: str, url: str):
-        """Optional poster fetcher stub for safety."""
-        pass
-
     def start_queue_worker(self):
-        if self.state.is_downloading:
-            return
+        with self.state.lock:
+            if self.state.is_downloading:
+                return
+            self.state.is_downloading = True
+            self.state.is_paused = False
 
         def _queue_job():
-            asyncio.run(self._async_download_loop())
+            try:
+                asyncio.run(self._async_download_loop())
+            finally:
+                with self.state.lock:
+                    self.state.is_downloading = False
+                    self.state.is_paused = False
+                    self.state.active_download = None
+                    self.current_proc = None
+                    self.current_proxy = None
+                    self.current_target_item = None
 
         self.download_thread = threading.Thread(target=_queue_job, daemon=True)
-        self.download_thread.start()
+        try:
+            self.download_thread.start()
+        except Exception:
+            with self.state.lock:
+                self.state.is_downloading = False
+                self.state.is_paused = False
+            raise
 
     def pause_active_download(self):
         """Pauses the currently running acquisition process."""
@@ -591,7 +617,8 @@ class WorkerPool:
                 self.state.is_paused = True
                 if self.current_target_item:
                     self.current_target_item["status"] = "Paused"
-                self.state.status_msg = f"PAUSED download of [{self.current_target_item.get('code', '')}]"
+                code = self.current_target_item.get("code", "") if self.current_target_item else ""
+                self.state.status_msg = f"PAUSED download of [{code}]"
                 self.state.status_type = "warning"
 
     def resume_active_download(self):
@@ -604,7 +631,8 @@ class WorkerPool:
                 self.state.is_paused = False
                 if self.current_target_item:
                     self.current_target_item["status"] = "Downloading"
-                self.state.status_msg = f"RESUMED download of [{self.current_target_item.get('code', '')}]"
+                code = self.current_target_item.get("code", "") if self.current_target_item else ""
+                self.state.status_msg = f"RESUMED download of [{code}]"
                 self.state.status_type = "success"
 
     def stop_active_download(self):
@@ -623,7 +651,8 @@ class WorkerPool:
             self.state.is_paused = False
             if self.current_target_item:
                 self.current_target_item["status"] = "Stopped"
-            self.state.status_msg = f"STOPPED download of [{self.current_target_item.get('code', '')}]"
+            code = self.current_target_item.get("code", "") if self.current_target_item else ""
+            self.state.status_msg = f"STOPPED download of [{code}]"
             self.state.status_type = "error"
 
     async def _async_download_loop(self):
@@ -631,277 +660,163 @@ class WorkerPool:
             self.state.is_downloading = True
             self.state.is_paused = False
 
-        while not self.stop_requested:
-            # Find next pending item
-            target_item = None
-            with self.state.lock:
-                for item in self.state.queue:
-                    if item["status"] in ["Pending", "Paused", "Stopped"]:
-                        target_item = item
+        try:
+            while not self.stop_requested:
+                # Find next pending item
+                target_item = None
+                with self.state.lock:
+                    for item in self.state.queue:
+                        if item["status"] in ["Pending", "Paused", "Stopped"]:
+                            target_item = item
+                            break
+
+                    if not target_item:
                         break
 
-            if not target_item:
-                break
+                    code = target_item["code"]
+                    self.current_target_item = target_item
+                    self.stop_current_item = False
+                    target_item["status"] = "Downloading"
+                    self.state.status_msg = f"Starting acquisition of [{code}]..."
+                    self.state.status_type = "info"
+                    self.state.active_download = {
+                        "code": code,
+                        "title": target_item.get("title", ""),
+                        "pct": target_item.get("progress", 0.0),
+                        "speed": "--",
+                        "size": "--",
+                        "eta": "--",
+                    }
 
-            code = target_item["code"]
-            self.current_target_item = target_item
-            self.stop_current_item = False
-
+                try:
+                    await self._download_single_item(target_item)
+                    with self.state.lock:
+                        if not self.stop_current_item:
+                            target_item["status"] = "Completed"
+                            target_item["progress"] = 100.0
+                            self.state.status_msg = f"Successfully downloaded [{code}]!"
+                            self.state.status_type = "success"
+                except Exception as ex:
+                    with self.state.lock:
+                        if self.stop_current_item:
+                            target_item["status"] = "Stopped"
+                            self.state.status_msg = f"Acquisition cancelled for [{code}]"
+                            self.state.status_type = "warning"
+                        else:
+                            target_item["status"] = "Failed"
+                            target_item["error"] = str(ex)
+                            self.state.status_msg = f"Acquisition failed for [{code}]: {ex}"
+                            self.state.status_type = "error"
+        finally:
             with self.state.lock:
-                target_item["status"] = "Downloading"
-                self.state.status_msg = f"Starting acquisition of [{code}]..."
-                self.state.status_type = "info"
-                self.state.active_download = {
-                    "code": code,
-                    "title": target_item.get("title", ""),
-                    "pct": target_item.get("progress", 0.0),
-                    "speed": "--",
-                    "size": "--",
-                    "eta": "--",
-                }
-
-            try:
-                await self._download_single_item(target_item)
-                with self.state.lock:
-                    if not self.stop_current_item:
-                        target_item["status"] = "Completed"
-                        target_item["progress"] = 100.0
-                        self.state.status_msg = f"Successfully downloaded [{code}]!"
-                        self.state.status_type = "success"
-            except Exception as ex:
-                with self.state.lock:
-                    if self.stop_current_item:
-                        target_item["status"] = "Stopped"
-                        self.state.status_msg = f"Acquisition cancelled for [{code}]"
-                        self.state.status_type = "warning"
-                    else:
-                        target_item["status"] = "Failed"
-                        target_item["error"] = str(ex)
-                        self.state.status_msg = f"Acquisition failed for [{code}]: {ex}"
-                        self.state.status_type = "error"
-
-        with self.state.lock:
-            self.state.is_downloading = False
-            self.state.is_paused = False
-            self.state.active_download = None
-            self.current_proc = None
-            self.current_target_item = None
+                self.state.is_downloading = False
+                self.state.is_paused = False
+                self.state.active_download = None
+                self.current_proc = None
+                self.current_proxy = None
+                self.current_target_item = None
 
     async def _download_single_item(self, item: Dict[str, Any]):
-        code = item["code"]
+        with self.state.lock:
+            code = item["code"]
+            meta = self.state.metadata_cache.get(code)
+            doh_url = self.state.settings["doh_url"]
+            proxy_setting = self.state.settings["proxy"] or None
+            desired_res = self.state.settings["resolution"]
+            base_output_dir = self.state.settings["output_dir"]
+            folder_by_actress = self.state.settings["folder_by_actress"]
+            threads = self.state.settings["threads"]
+            save_metadata_flag = self.state.settings["save_metadata"]
+            open_when_done = self.state.settings["open_when_done"]
+            play_when_done = self.state.settings["play_when_done"]
 
         # 1. Fetch metadata if not in cache
-        meta = self.state.metadata_cache.get(code)
         if not meta:
             meta = fetch_missav_data(
                 code,
-                doh_url=self.state.settings["doh_url"],
-                proxy=self.state.settings["proxy"] or None
+                doh_url=doh_url,
+                proxy=proxy_setting
             )
-            with self.state.lock:
-                self.state.metadata_cache[code] = meta
+            self.state.put_metadata_cache(code, meta)
 
-        # 2. Resolve target resolution
-        desired_res = self.state.settings["resolution"]
-        variants = meta.get("stream_variants", {})
-        target_m3u8 = meta.get("m3u8_url")
+        # 2. Resolve target resolution & destination paths
+        target_m3u8 = resolve_stream_target(meta, desired_res)
+        output_dir, clean_filename, out_file = build_output_paths(
+            meta,
+            base_output_dir,
+            subfolder_by_actress=folder_by_actress,
+            code_override=code,
+        )
 
-        if desired_res == "1080p" and "1080p" in variants:
-            target_m3u8 = variants["1080p"]
-        elif desired_res == "720p" and "720p" in variants:
-            target_m3u8 = variants["720p"]
-        elif desired_res == "480p" and "480p" in variants:
-            target_m3u8 = variants["480p"]
-        elif desired_res == "best":
-            if "1080p" in variants:
-                target_m3u8 = variants["1080p"]
-            elif "720p" in variants:
-                target_m3u8 = variants["720p"]
-            elif "480p" in variants:
-                target_m3u8 = variants["480p"]
-        else:
-            for r in ["720p", "1080p", "480p"]:
-                if r in variants:
-                    target_m3u8 = variants[r]
-                    break
-
-        if not target_m3u8:
-            raise RuntimeError(f"Could not resolve M3U8 stream URL for {code}")
-
-        # 3. Resolve destination folder
-        output_dir = os.path.abspath(self.state.settings["output_dir"])
-        if self.state.settings["folder_by_actress"] and meta.get("actresses"):
-            primary_actress = meta["actresses"][0]
-            safe_actress = re.sub(r'[\\/*?:"<>|]', "", primary_actress).strip()
-            if safe_actress:
-                output_dir = os.path.join(output_dir, safe_actress)
-        os.makedirs(output_dir, exist_ok=True)
-
-        # 4. Start Local HLS Loopback Proxy
+        # 3. Start Local HLS Loopback Proxy
         proxy = HLSLoopbackProxy(
             target_playlist_url=target_m3u8,
             referer=meta.get("page_url", "https://missav.ws/"),
-            doh_url=self.state.settings["doh_url"],
-            proxy=self.state.settings["proxy"] or None
+            doh_url=doh_url,
+            proxy=proxy_setting
         )
-        self.current_proxy = proxy
+        with self.state.lock:
+            self.current_proxy = proxy
         await proxy.start()
 
         loopback_playlist = f"http://127.0.0.1:{proxy.port}/playlist.m3u8"
-        raw_title = meta.get("title", "")
-        safe_title = re.sub(r'[\\/*?:"<>|]', "", raw_title)[:80].strip()
-        actress_str = f" ({', '.join(meta.get('actresses', [])[:2])})" if meta.get("actresses") else ""
-        clean_filename = f"[{code}] {safe_title}{actress_str}".strip()
+
+        def _on_process(proc):
+            with self.state.lock:
+                self.current_proc = proc
+
+        def _on_progress(update: Dict[str, Any]):
+            with self.state.lock:
+                if self.state.active_download:
+                    if "pct" in update:
+                        self.state.active_download["pct"] = update["pct"]
+                        item["progress"] = update["pct"]
+                    if "speed" in update:
+                        self.state.active_download["speed"] = update["speed"]
+                        item["speed"] = update["speed"]
+                    if "size" in update:
+                        self.state.active_download["size"] = update["size"]
+                        item["size"] = update["size"]
+                    if self.state.is_paused:
+                        self.state.active_download["speed"] = "[PAUSED]"
+
+        def _should_stop() -> bool:
+            with self.state.lock:
+                return self.stop_current_item
 
         try:
-            # 5. Execute Subprocess (N_m3u8DL-RE / FFmpeg) with stream parsing
-            n_m3u8 = resolve_binary("N_m3u8DL-RE") or resolve_binary("n-m3u8dl-re")
-            out_file = os.path.join(output_dir, f"{clean_filename}.mp4")
+            # 4. Execute Subprocess (N_m3u8DL-RE / FFmpeg) via shared engine
+            await execute_download(
+                proxy_url=loopback_playlist,
+                output_dir=output_dir,
+                filename=clean_filename,
+                resolution=desired_res,
+                total_duration_sec=proxy.total_duration_sec,
+                threads=threads,
+                on_progress=_on_progress,
+                on_process=_on_process,
+                should_stop=_should_stop,
+            )
 
-            if n_m3u8:
-                cmd = [
-                    n_m3u8,
-                    loopback_playlist,
-                    "--save-dir", output_dir,
-                    "--save-name", clean_filename,
-                    "--thread-count", str(self.state.settings["threads"]),
-                    "--auto-select",
-                    "--no-log",
-                    "--check-segments-count=false",
-                    "--binary-merge",
-                ]
-                ffmpeg_bin = resolve_binary("ffmpeg")
-                if ffmpeg_bin:
-                    cmd.extend(["--ffmpeg-binary-path", ffmpeg_bin, "--use-ffmpeg-concat-demuxer"])
+            with self.state.lock:
+                if self.stop_current_item:
+                    return
 
-                proc = await asyncio.create_subprocess_exec(
-                    *cmd,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT
-                )
-                self.current_proc = proc
-
-                async for line_str in read_process_lines(proc.stdout):
-                    if self.stop_current_item:
-                        try:
-                            proc.kill()
-                        except Exception:
-                            pass
-                        break
-
-                    pct_match = re.search(r"(\d+\.?\d*)%", line_str)
-                    speed_match = re.search(r"([\d.]+\s*(?:[M|K]B/s|[M|K]bps))", line_str, re.IGNORECASE)
-                    size_match = re.search(r"([\d.]+\s*(?:GB|MB|KB))", line_str, re.IGNORECASE)
-
-                    with self.state.lock:
-                        if self.state.active_download:
-                            if pct_match:
-                                self.state.active_download["pct"] = float(pct_match.group(1))
-                                item["progress"] = self.state.active_download["pct"]
-                            if speed_match:
-                                self.state.active_download["speed"] = speed_match.group(1)
-                                item["speed"] = speed_match.group(1)
-                            if size_match:
-                                self.state.active_download["size"] = size_match.group(1)
-                                item["size"] = size_match.group(1)
-                            if self.state.is_paused:
-                                self.state.active_download["speed"] = "[PAUSED]"
-
-                await proc.wait()
-            else:
-                # Fallback to FFmpeg
-                ff_bin = resolve_binary("ffmpeg")
-                if not ff_bin:
-                    raise RuntimeError("Neither N_m3u8DL-RE nor FFmpeg found.")
-
-                out_part_file = f"{out_file[:-4] if out_file.lower().endswith('.mp4') else out_file}.part.mp4"
-                if os.path.exists(out_part_file):
-                    try:
-                        os.remove(out_part_file)
-                    except Exception:
-                        pass
-
-                cmd = [
-                    ff_bin, "-y",
-                    "-nostdin",
-                    "-i", loopback_playlist,
-                    "-c", "copy",
-                    "-bsf:a", "aac_adtstoasc",
-                    "-movflags", "+faststart",
-                    "-f", "mp4",
-                    "-progress", "pipe:2",
-                    out_part_file
-                ]
-                proc = await asyncio.create_subprocess_exec(
-                    *cmd,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.PIPE
-                )
-                self.current_proc = proc
-
-                duration_sec = proxy.total_duration_sec or 7200.0
-                async for line_str in read_process_lines(proc.stderr):
-                    if self.stop_current_item:
-                        try:
-                            proc.kill()
-                        except Exception:
-                            pass
-                        break
-
-                    t_match = re.search(r"(?:out_time|time)=(\d+):(\d+):(\d+\.?\d*)", line_str)
-                    s_match = re.search(r"speed=\s*([\d.]+x)", line_str)
-                    sz_match = re.search(r"(?:total_size|size)=\s*(\d+)(?:KiB|kB|B)?", line_str)
-
-                    with self.state.lock:
-                        if self.state.active_download:
-                            if t_match:
-                                cur_sec = float(t_match.group(1)) * 3600 + float(t_match.group(2)) * 60 + float(t_match.group(3))
-                                pct = min(99.0, (cur_sec / duration_sec) * 100.0) if duration_sec > 0 else 50.0
-                                self.state.active_download["pct"] = pct
-                                item["progress"] = pct
-                            elif "progress=end" in line_str:
-                                self.state.active_download["pct"] = 100.0
-                                item["progress"] = 100.0
-
-                            if s_match:
-                                self.state.active_download["speed"] = s_match.group(1)
-                                item["speed"] = s_match.group(1)
-                            if sz_match:
-                                val = float(sz_match.group(1))
-                                if "total_size" in line_str or val > 10000000:
-                                    sz_str = f"{val / (1024 * 1024):.1f} MB"
-                                else:
-                                    sz_str = f"{val / 1024:.1f} MB"
-                                self.state.active_download["size"] = sz_str
-                            if self.state.is_paused:
-                                self.state.active_download["speed"] = "[PAUSED]"
-
-                await proc.wait()
-                if proc.returncode == 0 and os.path.exists(out_part_file) and os.path.getsize(out_part_file) > 1024 * 1024:
-                    if os.path.exists(out_file):
-                        try:
-                            os.remove(out_file)
-                        except Exception:
-                            pass
-                    os.rename(out_part_file, out_file)
-
-            if self.stop_current_item:
-                return
-
-            # 6. Save Metadata & Cover Poster
-            if self.state.settings["save_metadata"]:
+            # 5. Save Metadata & Cover Poster
+            if save_metadata_flag:
                 save_cover_and_nfo(meta, output_dir, clean_filename)
 
-            # 7. Post actions
-            if self.state.settings["open_when_done"] and os.path.exists(out_file):
-                subprocess.Popen(f'explorer.exe /select,"{out_file}"', shell=True)
+            # 6. Post actions
+            if open_when_done and os.path.exists(out_file):
+                subprocess.Popen(["explorer.exe", f"/select,{os.path.normpath(out_file)}"], shell=False)
 
-            if self.state.settings["play_when_done"] and os.path.exists(out_file):
+            if play_when_done and os.path.exists(out_file):
                 os.startfile(out_file)
 
         finally:
-            self.current_proc = None
-            self.current_proxy = None
+            with self.state.lock:
+                self.current_proc = None
+                self.current_proxy = None
             await proxy.stop()
 
 
@@ -1696,10 +1611,14 @@ class MissAVTUI:
             # Auto detect from Windows Clipboard
             clip_text = get_windows_clipboard()
             if clip_text:
-                matches = re.findall(r'([a-zA-Z0-9]+-[a-zA-Z0-9]+|https?://[^\s]+missav[^\s]+)', clip_text)
+                matches = re.findall(
+                    r'(https?://[^\s]*missav[^\s]+|\b(?:FC2-PPV-\d{5,8}|[a-zA-Z]{2,6}-\d{2,7})\b)',
+                    clip_text,
+                    re.IGNORECASE,
+                )
                 if matches:
                     detected = matches[0]
-                    clean_code = (detected.rstrip("/").split("/")[-1]).upper()
+                    clean_code = detected.split("?")[0].rstrip("/").split("/")[-1].upper()
                     self.state.toggle_queue_item({"code": clean_code, "title": f"Clipboard: {clean_code}"})
                     self.worker.fetch_metadata_async(clean_code)
                 else:
