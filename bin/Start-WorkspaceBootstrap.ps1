@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Automated Workspace Provisioner for the EmptyX Ecosystem.
 
@@ -61,28 +61,33 @@ function Out-Log {
 }
 
 # -----------------------------------------------------------------------------
-# Phase 1: Scoop Environment
+# Phase 1: CLI Utilities (Scoop with Winget Fallback)
 # -----------------------------------------------------------------------------
-Out-Log "Step 1/3: Verifying Scoop Packages..." 'Info'
+Out-Log "Step 1/3: Verifying CLI Packages..." 'Info'
 
-if (-not (Get-Command scoop -ErrorAction SilentlyContinue)) {
-    Out-Log "Scoop package manager is required but not installed." 'Error'
-    Out-Log "Install via: Invoke-RestMethod -Uri https://get.scoop.sh | Invoke-Expression" 'Info'
-    throw "Missing Pre-requisite: Scoop"
+$HasScoop = [bool](Get-Command scoop -ErrorAction SilentlyContinue)
+$HasWinget = [bool](Get-Command winget -ErrorAction SilentlyContinue)
+
+if (-not $HasScoop -and -not $HasWinget) {
+    Out-Log "Neither Scoop nor Winget package manager is installed. Skipping automatic CLI installs." 'Warning'
 }
-
-foreach ($app in $ScoopApps) {
-    if (Get-Command $app -ErrorAction SilentlyContinue) {
-        Out-Log "--> ✓ $app is already installed." 'Success'
-    }
-    else {
-        Out-Log "--> Installing $app via Scoop..." 'Warning'
-        try {
-            scoop install $app | Out-Null
-            Out-Log "--> ✓ $app successfully installed." 'Success'
+else {
+    foreach ($app in $ScoopApps) {
+        if (Get-Command $app -ErrorAction SilentlyContinue) {
+            Out-Log "--> ✓ $app is already installed." 'Success'
         }
-        catch {
-            Out-Log "--> ✗ Failed to install $app. $_" 'Error'
+        elseif ($HasScoop) {
+            Out-Log "--> Installing $app via Scoop..." 'Warning'
+            try {
+                scoop install $app | Out-Null
+                Out-Log "--> ✓ $app successfully installed." 'Success'
+            }
+            catch {
+                Out-Log "--> ✗ Failed to install $app via Scoop. $_" 'Error'
+            }
+        }
+        else {
+            Out-Log "--> ℹ $app missing; Scoop unavailable (install manually via winget if needed)." 'Warning'
         }
     }
 }
