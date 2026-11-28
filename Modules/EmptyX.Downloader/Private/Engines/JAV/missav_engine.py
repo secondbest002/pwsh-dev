@@ -30,7 +30,7 @@ import sys
 import time
 import urllib.parse
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 # Ensure stdout and stderr support UTF-8 on Windows
 if hasattr(sys.stdout, "reconfigure"):
@@ -312,7 +312,7 @@ def extract_packed_js(html_text: str) -> List[str]:
         block = html_text[idx:end_script if end_script != -1 else idx + 10000]
 
         match = re.search(
-            r"\}\s*\(\s*(['\"][^'\"]*?['\"]|'.*?'|\".*?\")\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(['\"][^'\"]*?['\"]|'.*?'|\".*?\")\.split\(\s*['\"]\|['\"]\s*\)",
+            r'''\}\s*\(\s*('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")\.split\(\s*['"]\|['"]\s*\)''',
             block,
             re.DOTALL
         )
@@ -323,8 +323,9 @@ def extract_packed_js(html_text: str) -> List[str]:
             raw_c = int(match.group(3))
             raw_k = match.group(4)
 
-            p = raw_p[1:-1].replace("\\'", "'").replace('\\"', '"').replace("\\\\", "\\")
-            k_str = raw_k[1:-1].replace("\\'", "'").replace('\\"', '"').replace("\\\\", "\\")
+            unescape_re = re.compile(r"""\\(["'\\])""")
+            p = unescape_re.sub(r"\1", raw_p[1:-1])
+            k_str = unescape_re.sub(r"\1", raw_k[1:-1])
             k = k_str.split("|")
 
             try:
@@ -427,7 +428,11 @@ def fetch_missav_data(target_url: str, doh_url: str = DEFAULT_DOH, proxy: Option
     if og_image and og_image.get("content"):
         cover_url = og_image["content"].strip()
 
-    code_match = re.search(r"([A-Za-z0-9]+(?:-[A-Za-z0-9]+)+)", title)
+    code_match = re.search(
+        r"\b((?:FC2-PPV-\d{5,8}|[A-Za-z]{2,6}-\d{2,7}(?:-[A-Za-z0-9]+)?))\b",
+        title,
+        re.IGNORECASE,
+    )
     if code_match:
         resolved_code = code_match.group(1).upper()
     else:
@@ -532,9 +537,6 @@ class HLSLoopbackProxy:
         self.app.router.add_get(r"/{name:[a-zA-Z0-9_-]+\.m3u8}", self.handle_variant_playlist)
         self.app.router.add_get(r"/{name:[a-zA-Z0-9_-]+\.ts}", self.handle_segment_by_name)
         self.app.router.add_get(r"/{name:[a-zA-Z0-9_-]+\.bin}", self.handle_key_by_name)
-        # Legacy fallback routes for query-param style
-        self.app.router.add_get("/segment.ts", self.handle_segment_legacy)
-        self.app.router.add_get("/key.bin", self.handle_key_legacy)
 
     async def preload_playlist(self) -> float:
         try:
@@ -622,7 +624,6 @@ class HLSLoopbackProxy:
             return web.Response(
                 text=rewritten,
                 content_type="application/vnd.apple.mpegurl",
-                headers={"Access-Control-Allow-Origin": "*"}
             )
         except Exception as ex:
             return web.Response(status=502, text=f"Master playlist error: {ex}")
@@ -643,7 +644,6 @@ class HLSLoopbackProxy:
             return web.Response(
                 text=rewritten,
                 content_type="application/vnd.apple.mpegurl",
-                headers={"Access-Control-Allow-Origin": "*"}
             )
         except Exception as ex:
             return web.Response(status=502, text=f"Variant playlist error: {ex}")
@@ -664,7 +664,6 @@ class HLSLoopbackProxy:
                 body=resp.content,
                 content_type="video/mp2t",
                 headers={
-                    "Access-Control-Allow-Origin": "*",
                     "Content-Disposition": f'inline; filename="{name}"'
                 }
             )
@@ -687,42 +686,9 @@ class HLSLoopbackProxy:
             return web.Response(
                 body=resp.content,
                 content_type="application/octet-stream",
-                headers={"Access-Control-Allow-Origin": "*"}
             )
         except Exception as ex:
             logger.warning(f"Key fetch exception ({name}): {ex}")
-            return web.Response(status=502, text=f"Key error: {ex}")
-
-    async def handle_segment_legacy(self, request: web.Request) -> web.Response:
-        url = request.query.get("url")
-        if not url:
-            return web.Response(status=400, text="Missing url param")
-        try:
-            resp = await self._fetch_remote(url, timeout=35)
-            if resp.status_code != 200:
-                return web.Response(status=resp.status_code, text="Segment fetch error")
-            return web.Response(
-                body=resp.content,
-                content_type="video/mp2t",
-                headers={"Access-Control-Allow-Origin": "*"}
-            )
-        except Exception as ex:
-            return web.Response(status=502, text=f"Segment error: {ex}")
-
-    async def handle_key_legacy(self, request: web.Request) -> web.Response:
-        url = request.query.get("url")
-        if not url:
-            return web.Response(status=400, text="Missing url param")
-        try:
-            resp = await self._fetch_remote(url, timeout=20)
-            if resp.status_code != 200:
-                return web.Response(status=resp.status_code, text="Key fetch error")
-            return web.Response(
-                body=resp.content,
-                content_type="application/octet-stream",
-                headers={"Access-Control-Allow-Origin": "*"}
-            )
-        except Exception as ex:
             return web.Response(status=502, text=f"Key error: {ex}")
 
 
@@ -795,6 +761,59 @@ def resolve_binary(binary_name: str, explicit_path: Optional[str] = None) -> Opt
     return None
 
 
+def resolve_stream_target(meta: Dict, resolution: str = "best") -> str:
+    """
+    Selects the best matching M3U8 stream URL from metadata for the requested resolution.
+    """
+    code = meta.get("code", "UNKNOWN")
+    variants = meta.get("stream_variants", {})
+    target_m3u8 = meta.get("m3u8_url")
+
+    if resolution in ("1080p", "720p", "480p") and resolution in variants:
+        target_m3u8 = variants[resolution]
+    elif resolution == "best":
+        for candidate in ("1080p", "720p", "480p"):
+            if candidate in variants:
+                target_m3u8 = variants[candidate]
+                break
+    elif not target_m3u8:
+        for candidate in ("720p", "1080p", "480p"):
+            if candidate in variants:
+                target_m3u8 = variants[candidate]
+                break
+
+    if not target_m3u8:
+        raise RuntimeError(f"Could not resolve M3U8 stream URL for {code}")
+    return target_m3u8
+
+
+def build_output_paths(
+    meta: Dict,
+    base_output_dir: str,
+    subfolder_by_actress: bool = False,
+    code_override: Optional[str] = None,
+) -> Tuple[str, str, str]:
+    """
+    Resolves and creates the target output directory and sanitized filename/mp4 path.
+    Returns (output_dir, clean_filename, out_mp4_path).
+    """
+    output_dir = os.path.abspath(base_output_dir)
+    actresses = meta.get("actresses", [])
+    if subfolder_by_actress and actresses:
+        safe_actress = re.sub(r'[\\/*?:"<>|]', "", actresses[0]).strip()
+        if safe_actress:
+            output_dir = os.path.join(output_dir, safe_actress)
+    os.makedirs(output_dir, exist_ok=True)
+
+    resolved_code = code_override or meta.get("code") or "UNKNOWN"
+    raw_title = meta.get("title", "")
+    safe_title = re.sub(r'[\\/*?:"<>|]', "", raw_title)[:80].strip()
+    actress_str = f" ({', '.join(actresses[:2])})" if actresses else ""
+    clean_filename = f"[{resolved_code}] {safe_title}{actress_str}".strip()
+    out_mp4_path = os.path.join(output_dir, f"{clean_filename}.mp4")
+    return output_dir, clean_filename, out_mp4_path
+
+
 async def execute_download(
     proxy_url: str,
     output_dir: str,
@@ -802,10 +821,14 @@ async def execute_download(
     resolution: str = "best",
     total_duration_sec: float = 0.0,
     threads: int = 16,
-    tool_path: Optional[str] = None
+    tool_path: Optional[str] = None,
+    on_progress: Optional[Callable[[Dict[str, Any]], None]] = None,
+    on_process: Optional[Callable[[Optional[asyncio.subprocess.Process]], None]] = None,
+    should_stop: Optional[Callable[[], bool]] = None,
 ) -> Tuple[bool, str, Dict]:
     """
     Executes the download against the local loopback proxy using N_m3u8DL-RE or FFmpeg.
+    When on_progress is provided, emits progress dicts instead of rendering a Rich Progress bar.
     Returns (success, output_path, stats_dict).
     """
     os.makedirs(output_dir, exist_ok=True)
@@ -829,36 +852,76 @@ async def execute_download(
         ]
         ffmpeg_bin = resolve_binary("ffmpeg")
         if ffmpeg_bin:
-            cmd.extend(["--use-ffmpeg-concat-demuxer"])
+            cmd.extend(["--ffmpeg-binary-path", ffmpeg_bin, "--use-ffmpeg-concat-demuxer"])
 
         process = await asyncio.create_subprocess_exec(
             *cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT
         )
+        if on_process:
+            on_process(process)
         elapsed_start = time.time()
-        with Progress(
-            SpinnerColumn(spinner_name="dots", style="cyan"),
-            TextColumn("[bold cyan]N_m3u8DL-RE Acquisition[/]"),
-            BarColumn(bar_width=32, style="dark_cyan", complete_style="bright_cyan"),
-            TextColumn("[bold white]{task.percentage:>3.0f}%[/]"),
-            TextColumn("• [dim cyan]{task.fields[status]}[/]"),
-            console=console,
-            transient=False
-        ) as progress:
-            task_id = progress.add_task("Downloading", total=100, status="Starting...")
+        stopped = False
+
+        async def _consume_n_m3u8(progress_ctx=None, task_id=None):
+            nonlocal stopped
             async for line_str in read_process_lines(process.stdout):
+                if should_stop and should_stop():
+                    stopped = True
+                    try:
+                        process.kill()
+                    except Exception:
+                        pass
+                    break
+
                 pct_match = re.search(r"(\d+\.?\d*)%", line_str)
-                if pct_match:
-                    pct = float(pct_match.group(1))
-                    progress.update(task_id, completed=pct, status=line_str[:40])
-                else:
-                    progress.update(task_id, status=line_str[:40])
+                speed_match = re.search(r"([\d.]+\s*(?:[M|K]B/s|[M|K]bps))", line_str, re.IGNORECASE)
+                size_match = re.search(r"([\d.]+\s*(?:GB|MB|KB))(?!\s*/\s*s)", line_str, re.IGNORECASE)
 
-        await process.wait()
+                if on_progress is not None:
+                    update: Dict[str, Any] = {}
+                    if pct_match:
+                        update["pct"] = float(pct_match.group(1))
+                    if speed_match:
+                        update["speed"] = speed_match.group(1)
+                    if size_match:
+                        update["size"] = size_match.group(1)
+                    if update:
+                        on_progress(update)
+                elif progress_ctx is not None and task_id is not None:
+                    if pct_match:
+                        pct = float(pct_match.group(1))
+                        progress_ctx.update(task_id, completed=pct, status=line_str[:40])
+                    else:
+                        progress_ctx.update(task_id, status=line_str[:40])
+
+        try:
+            if on_progress is not None:
+                await _consume_n_m3u8()
+            else:
+                with Progress(
+                    SpinnerColumn(spinner_name="dots", style="cyan"),
+                    TextColumn("[bold cyan]N_m3u8DL-RE Acquisition[/]"),
+                    BarColumn(bar_width=32, style="dark_cyan", complete_style="bright_cyan"),
+                    TextColumn("[bold white]{task.percentage:>3.0f}%[/]"),
+                    TextColumn("• [dim cyan]{task.fields[status]}[/]"),
+                    console=console,
+                    transient=False
+                ) as progress:
+                    task_id = progress.add_task("Downloading", total=100, status="Starting...")
+                    await _consume_n_m3u8(progress, task_id)
+
+            await process.wait()
+        finally:
+            if on_process:
+                on_process(None)
+
         elapsed_total = time.time() - elapsed_start
-        stats = {"elapsed_s": elapsed_total, "speed_str": "Multi-threaded"}
+        if stopped:
+            return False, out_mp4_path, {"elapsed_s": elapsed_total, "speed_str": "Stopped", "stopped": True}
 
+        stats = {"elapsed_s": elapsed_total, "speed_str": "Multi-threaded"}
         if process.returncode == 0 and os.path.exists(out_mp4_path) and os.path.getsize(out_mp4_path) > 10 * 1024 * 1024:
             return True, out_mp4_path, stats
         else:
@@ -890,77 +953,122 @@ async def execute_download(
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE
         )
+        if on_process:
+            on_process(process)
 
         error_lines = []
         last_speed = "1.0x"
         last_size = "0 MB"
         elapsed_start = time.time()
         total_sec = total_duration_sec if total_duration_sec > 0 else 0.0
+        cb_duration_sec = total_duration_sec if total_duration_sec > 0 else 7200.0
+        stopped = False
 
-        with Progress(
-            SpinnerColumn(spinner_name="dots", style="cyan"),
-            TextColumn(f"[bold cyan]Acquiring {resolution}[/]"),
-            BarColumn(bar_width=32, style="dark_cyan", complete_style="bright_cyan"),
-            TextColumn("[bold white]{task.percentage:>3.0f}%[/]"),
-            TextColumn("• [bold green]{task.fields[speed]}[/]"),
-            TextColumn("• [dim cyan]{task.fields[size]}[/]"),
-            TimeRemainingColumn(),
-            console=console,
-            transient=False
-        ) as progress:
-            task_id = progress.add_task(
-                "Downloading",
-                total=total_sec if total_sec > 0 else 100.0,
-                speed="--x",
-                size="0 MB"
-            )
-
+        async def _consume_ffmpeg(progress_ctx=None, task_id=None):
+            nonlocal last_speed, last_size, stopped
             async for line_str in read_process_lines(process.stderr):
+                if should_stop and should_stop():
+                    stopped = True
+                    try:
+                        process.kill()
+                    except Exception:
+                        pass
+                    break
+
                 t_match = re.search(r"(?:out_time|time)=(\d+):(\d+):(\d+\.?\d*)", line_str)
                 s_match = re.search(r"speed=\s*([\d.]+x)", line_str)
-                size_match = re.search(r"(?:total_size|size)=\s*(\d+)(?:KiB|kB|B)?", line_str)
+                sz_match = re.search(r"(?:total_size|size)=\s*(\d+)(?:KiB|kB|B)?", line_str)
 
                 if s_match:
                     last_speed = s_match.group(1)
-                if size_match:
-                    val = float(size_match.group(1))
+                if sz_match:
+                    val = float(sz_match.group(1))
                     if "total_size" in line_str or val > 10000000:
                         last_size = f"{val / (1024 * 1024):.1f} MB"
                     else:
                         last_size = f"{val / 1024:.1f} MB"
 
-                if t_match:
-                    h = float(t_match.group(1))
-                    m = float(t_match.group(2))
-                    s = float(t_match.group(3))
-                    cur_sec = h * 3600 + m * 60 + s
+                if on_progress is not None:
+                    update: Dict[str, Any] = {}
+                    if t_match:
+                        cur_sec = float(t_match.group(1)) * 3600 + float(t_match.group(2)) * 60 + float(t_match.group(3))
+                        update["pct"] = min(99.0, (cur_sec / cb_duration_sec) * 100.0) if cb_duration_sec > 0 else 50.0
+                    elif "progress=end" in line_str:
+                        update["pct"] = 100.0
+                    if s_match:
+                        update["speed"] = last_speed
+                    if sz_match:
+                        update["size"] = last_size
+                    if update:
+                        on_progress(update)
+                elif progress_ctx is not None and task_id is not None:
+                    if t_match:
+                        h = float(t_match.group(1))
+                        m = float(t_match.group(2))
+                        s = float(t_match.group(3))
+                        cur_sec = h * 3600 + m * 60 + s
 
-                    if total_sec > 0:
-                        progress.update(
-                            task_id,
-                            completed=min(cur_sec, total_sec),
-                            speed=last_speed,
-                            size=last_size
-                        )
+                        if total_sec > 0:
+                            progress_ctx.update(
+                                task_id,
+                                completed=min(cur_sec, total_sec),
+                                speed=last_speed,
+                                size=last_size
+                            )
+                        else:
+                            progress_ctx.update(
+                                task_id,
+                                advance=1,
+                                speed=last_speed,
+                                size=last_size
+                            )
+                    elif "progress=end" in line_str:
+                        if total_sec > 0:
+                            progress_ctx.update(task_id, completed=total_sec)
                     else:
-                        progress.update(
-                            task_id,
-                            advance=1,
-                            speed=last_speed,
-                            size=last_size
-                        )
-                elif "progress=end" in line_str:
-                    if total_sec > 0:
-                        progress.update(task_id, completed=total_sec)
-                else:
+                        if any(w in line_str.lower() for w in ["error", "fatal", "failed"]):
+                            error_lines.append(line_str)
+                            if len(error_lines) > 50:
+                                error_lines.pop(0)
+
+                if on_progress is not None and not (t_match or s_match or sz_match or "progress=end" in line_str):
                     if any(w in line_str.lower() for w in ["error", "fatal", "failed"]):
                         error_lines.append(line_str)
                         if len(error_lines) > 50:
                             error_lines.pop(0)
 
+        try:
+            if on_progress is not None:
+                await _consume_ffmpeg()
+            else:
+                with Progress(
+                    SpinnerColumn(spinner_name="dots", style="cyan"),
+                    TextColumn(f"[bold cyan]Acquiring {resolution}[/]"),
+                    BarColumn(bar_width=32, style="dark_cyan", complete_style="bright_cyan"),
+                    TextColumn("[bold white]{task.percentage:>3.0f}%[/]"),
+                    TextColumn("• [bold green]{task.fields[speed]}[/]"),
+                    TextColumn("• [dim cyan]{task.fields[size]}[/]"),
+                    TimeRemainingColumn(),
+                    console=console,
+                    transient=False
+                ) as progress:
+                    task_id = progress.add_task(
+                        "Downloading",
+                        total=total_sec if total_sec > 0 else 100.0,
+                        speed="--x",
+                        size="0 MB"
+                    )
+                    await _consume_ffmpeg(progress, task_id)
+
             await process.wait()
+        finally:
+            if on_process:
+                on_process(None)
 
         elapsed_total = time.time() - elapsed_start
+        if stopped:
+            return False, out_mp4_path, {"elapsed_s": elapsed_total, "speed_str": last_speed, "stopped": True}
+
         stats = {
             "elapsed_s": elapsed_total,
             "speed_str": last_speed
@@ -972,7 +1080,7 @@ async def execute_download(
                     os.remove(out_mp4_path)
                 except Exception:
                     pass
-            os.rename(out_part_path, out_mp4_path)
+            shutil.move(out_part_path, out_mp4_path)
             return True, out_mp4_path, stats
         else:
             err_text = "\n".join(error_lines[-15:]) if error_lines else f"FFmpeg exited with code {process.returncode}."
@@ -1003,18 +1111,18 @@ def save_cover_and_nfo(metadata: Dict, output_dir: str, filename: str):
     if cover_url:
         try:
             poster_path = os.path.join(output_dir, f"{filename}-poster.jpg")
-            session = requests.Session(impersonate="chrome124")
             req_kwargs = {"headers": get_default_headers(), "timeout": 20}
             if doh_url:
                 req_kwargs["doh_url"] = doh_url
             if proxy:
                 req_kwargs["proxy"] = proxy
 
-            resp = session.get(cover_url, **req_kwargs)
-            if resp.status_code == 200:
-                with open(poster_path, "wb") as f:
-                    f.write(resp.content)
-                logger.info(f"Saved poster: {poster_path}")
+            with requests.Session(impersonate="chrome124") as session:
+                resp = session.get(cover_url, **req_kwargs)
+                if resp.status_code == 200:
+                    with open(poster_path, "wb") as f:
+                        f.write(resp.content)
+                    logger.info(f"Saved poster: {poster_path}")
         except Exception as e:
             logger.warning(f"Failed to download poster: {e}")
 
@@ -1088,28 +1196,11 @@ async def async_main(args) -> int:
 
     resolved_code = meta.get("code") or "UNKNOWN"
     title = meta.get("title", "")
-    actress_str = f" ({', '.join(meta['actresses'][:2])})" if meta.get("actresses") else ""
-
-    output_dir = os.path.abspath(args.output_dir)
-    if args.subfolder_by_actress and meta.get("actresses"):
-        primary_actress = meta["actresses"][0]
-        safe_actress = re.sub(r'[\\/*?:"<>|]', "", primary_actress).strip()
-        if safe_actress:
-            output_dir = os.path.join(output_dir, safe_actress)
-    os.makedirs(output_dir, exist_ok=True)
-
-    # Resolution selection
-    target_m3u8 = meta["m3u8_url"]
     variants = meta.get("stream_variants", {})
-    if args.resolution == "1080p" and "1080p" in variants:
-        target_m3u8 = variants["1080p"]
-    elif args.resolution == "720p" and "720p" in variants:
-        target_m3u8 = variants["720p"]
-    elif args.resolution == "best":
-        if "1080p" in variants:
-            target_m3u8 = variants["1080p"]
-        elif "720p" in variants:
-            target_m3u8 = variants["720p"]
+    target_m3u8 = resolve_stream_target(meta, args.resolution)
+    output_dir, clean_filename, _ = build_output_paths(
+        meta, args.output_dir, subfolder_by_actress=args.subfolder_by_actress, code_override=resolved_code
+    )
 
     tool_resolved = resolve_binary("N_m3u8DL-RE", args.tool_path) or resolve_binary("ffmpeg", args.tool_path) or "ffmpeg"
     tool_name = Path(tool_resolved).name if tool_resolved else "ffmpeg"
@@ -1147,9 +1238,6 @@ async def async_main(args) -> int:
     await proxy.start()
 
     loopback_playlist_url = f"http://127.0.0.1:{proxy.port}/playlist.m3u8"
-
-    safe_title = re.sub(r'[\\/*?:"<>|]', "", title)[:80].strip()
-    clean_filename = f"[{resolved_code}] {safe_title}{actress_str}".strip()
 
     file_path = None
     success = False
@@ -1241,6 +1329,31 @@ def main():
     parser.add_argument("--json-file", help="Path to write JSON results object upon completion")
 
     args = parser.parse_args()
+
+    # Blueprint 06 Phase 3: Strict startup input validation before network/subprocess calls
+    py_root = Path(__file__).resolve().parents[2] / "Resources" / "Python"
+    if str(py_root) not in sys.path:
+        sys.path.insert(0, str(py_root))
+    from core.validation import (
+        clamp_int,
+        resolve_safe_path,
+        validate_doh_url,
+        validate_proxy_url,
+        write_validation_error,
+    )
+
+    try:
+        args.doh_url = validate_doh_url(args.doh_url)
+        args.proxy = validate_proxy_url(args.proxy)
+        args.threads = clamp_int(args.threads, 1, 32, "threads")
+        args.output_dir = str(resolve_safe_path(args.output_dir, must_exist=False))
+        if args.json_file:
+            args.json_file = str(resolve_safe_path(args.json_file, must_exist=False))
+    except ValueError as exc:
+        err_msg = str(exc)
+        print(f"[MissAV] Input validation failed: {err_msg}", file=sys.stderr)
+        write_validation_error(getattr(args, "json_file", None), err_msg, {"code": args.url})
+        sys.exit(2)
 
     exit_code = asyncio.run(async_main(args))
     sys.exit(exit_code)

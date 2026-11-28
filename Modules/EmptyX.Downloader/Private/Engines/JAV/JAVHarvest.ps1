@@ -8,6 +8,34 @@
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '')]
 param()
 
+function Resolve-MissAVStoragePath {
+    <#
+    .SYNOPSIS
+        Resolves the target storage directory for MissAV downloads.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [string]$Output
+    )
+
+    if ($Output) {
+        return $Output
+    }
+
+    $SavedJAVPath = Get-DLConfig -Key "JAVStoragePath" -ErrorAction SilentlyContinue
+    if ($SavedJAVPath) {
+        return $SavedJAVPath
+    }
+
+    $DefaultRoot = Get-DLConfig -Key "DefaultPath" -ErrorAction SilentlyContinue
+    if ($DefaultRoot) {
+        return ([System.IO.Path]::Combine($DefaultRoot, "Videos"))
+    }
+
+    return "E:\IDM\Videos"
+}
+
 function Invoke-MissAVDownload {
     <#
     .SYNOPSIS
@@ -67,16 +95,7 @@ function Invoke-MissAVDownload {
     }
 
     # 3. Resolve Output Directory
-    if (-not $Output) {
-        $ConfigPath = Get-DLConfig -Key "JAVStoragePath" -ErrorAction SilentlyContinue
-        if ($ConfigPath) {
-            $Output = $ConfigPath
-        }
-        else {
-            $DefaultPath = Get-DLConfig -Key "DefaultPath" -ErrorAction SilentlyContinue
-            $Output = if ($DefaultPath) { Join-Path $DefaultPath "Videos" } else { "E:\IDM\Videos" }
-        }
-    }
+    $Output = Resolve-MissAVStoragePath -Output $Output
 
     if (-not (Test-Path $Output)) {
         try {
@@ -129,7 +148,7 @@ function Invoke-MissAVDownload {
     }
 
     # 6. Build CLI Arguments & Temp JSON Path
-    $TempJson = [System.IO.Path]::GetTempFileName()
+    $TempJson = New-DLTempJsonPath
 
     $CliArgs = @(
         $EngineScript,
@@ -203,12 +222,27 @@ function Invoke-MissAVDownload {
                         Write-Verbose "[MissAV] Failed to write history: $_"
                     }
 
-                    # Post-download Actions
-                    if ($Open -and (Test-Path $Result.file_path)) {
-                        Start-Process explorer.exe -ArgumentList "/select,`"$($Result.file_path)`""
-                    }
-                    if ($Play -and (Test-Path $Result.file_path)) {
-                        Invoke-Item $Result.file_path
+                    # Post-download Actions (guarded: strict output containment + media extension allowlist)
+                    if (($Open -or $Play) -and $Result.file_path -and (Test-Path -LiteralPath $Result.file_path -PathType Leaf)) {
+                        $ResolvedOutput = [System.IO.Path]::GetFullPath($Output).TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+                        $ResolvedFile = [System.IO.Path]::GetFullPath($Result.file_path)
+                        $AllowedExts = @('.mp4', '.mkv', '.ts', '.webm')
+                        $FileExt = [System.IO.Path]::GetExtension($ResolvedFile).ToLowerInvariant()
+
+                        if (-not $ResolvedFile.StartsWith($ResolvedOutput, [System.StringComparison]::OrdinalIgnoreCase)) {
+                            Write-Warning "[MissAV] Blocked post-download launch for unsafe path outside output directory: '$ResolvedFile'"
+                        }
+                        elseif ($FileExt -notin $AllowedExts) {
+                            Write-Warning "[MissAV] Blocked post-download launch for unsafe non-media extension '$FileExt': '$ResolvedFile'"
+                        }
+                        else {
+                            if ($Open) {
+                                Start-Process explorer.exe -ArgumentList "/select,`"$ResolvedFile`""
+                            }
+                            if ($Play) {
+                                Invoke-Item -LiteralPath $ResolvedFile
+                            }
+                        }
                     }
 
                     return [PSCustomObject]@{
@@ -272,7 +306,7 @@ function Invoke-MissAVSearch {
     }
 
     $EngineScript = Join-Path $Script:DLModuleRoot "Private\Engines\JAV\missav_engine.py"
-    $TempJson = [System.IO.Path]::GetTempFileName()
+    $TempJson = New-DLTempJsonPath
 
     $CliArgs = @(
         $EngineScript,

@@ -16,6 +16,8 @@
         # Instagram Specialist Archival
         'Get-Instagram',
         'Sync-Instagram',
+        'Manage-IGWatchlist',
+        'Start-IGTUI',
         'Set-IGAuth',
         'Get-IGAuth',
         'Test-IGAuth',
@@ -34,6 +36,9 @@
         # Config & Settings
         'Get-DLConfig',
         'Set-DLConfig',
+        'Get-DLPreset',
+        'Set-DLPreset',
+        'Invoke-DLBatch',
         # History & Deduplication
         'Clear-DLHistory',
         'Get-DLHistory',
@@ -43,7 +48,10 @@
         'Get-DLEngines',
         'Get-SafetyStatus',
         'New-SafetyStrike',
-        'Reset-SafetyStatus'
+        'Reset-SafetyStatus',
+        'Get-SafetyQuota',
+        'Add-SafetyQuotaUsage',
+        'Get-IGJitterDelay'
     )
 
     CmdletsToExport   = @()
@@ -52,6 +60,8 @@
         'ig',            # Get-Instagram
         'ig-archive',    # Get-Instagram
         'ig-sync',       # Sync-Instagram
+        'ig-watch',      # Manage-IGWatchlist
+        'ig-tui',        # Start-IGTUI
         'ig-auth',       # Set-IGAuth
         'ig-login',      # Set-IGAuth
         'ig-status',     # Get-IGAuth
@@ -61,6 +71,8 @@
         'Sort-IGDownload', # Move-IGDownload
         'dl-update',     # Update-DLTools
         'dlh',           # Get-DLHistory
+        'dl-preset',     # Get-DLPreset
+        'dl',            # Invoke-DLBatch
         'missav',        # Get-MissAV
         'missav-tui',    # Start-MissAV
         'missav-search', # Find-MissAV

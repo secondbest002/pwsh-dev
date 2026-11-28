@@ -84,7 +84,7 @@ function Invoke-LeakGalleryDownload {
     }
 
     # 4. Build CLI Arguments & Temp JSON Path
-    $TempJson = [System.IO.Path]::GetTempFileName()
+    $TempJson = New-DLTempJsonPath
 
     $CliArgs = @(
         $EngineScript,

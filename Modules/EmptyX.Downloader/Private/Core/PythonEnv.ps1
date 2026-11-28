@@ -162,3 +162,40 @@ function Invoke-DLPython {
         [Environment]::SetEnvironmentVariable('PYTHONUTF8', $OrigPythonUtf8, 'Process')
     }
 }
+
+function New-DLTempJsonPath {
+    <#
+    .SYNOPSIS
+        Allocates a unique, isolated JSON IPC path inside %LOCALAPPDATA%\EmptyX\Downloader\ipc.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')]
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+
+    $IpcDir = if ($env:LOCALAPPDATA) {
+        [System.IO.Path]::Combine($env:LOCALAPPDATA, 'EmptyX', 'Downloader', 'ipc')
+    }
+    else {
+        [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), "EmptyX-DL-$PID")
+    }
+
+    if (-not (Test-Path -Path $IpcDir -PathType Container)) {
+        New-Item -Path $IpcDir -ItemType Directory -Force | Out-Null
+    }
+
+    if (-not $Script:DLIpcPruned) {
+        $Script:DLIpcPruned = $true
+        try {
+            $Cutoff = (Get-Date).AddHours(-24)
+            Get-ChildItem -Path $IpcDir -Filter '*.json' -File -ErrorAction SilentlyContinue |
+                Where-Object { $_.LastWriteTime -lt $Cutoff } |
+                Remove-Item -Force -ErrorAction SilentlyContinue
+        }
+        catch {
+            Write-Verbose "[PythonEnv] Stale IPC cleanup skipped: $_"
+        }
+    }
+
+    return [System.IO.Path]::Combine($IpcDir, "$([guid]::NewGuid().ToString('N')).json")
+}

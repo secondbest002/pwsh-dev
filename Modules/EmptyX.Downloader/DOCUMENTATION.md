@@ -14,10 +14,10 @@
 
 Sistem ini dirancang untuk:
 - **Autentikasi Terpadu & Pre-Flight Check**: Mendukung file `cookies.txt` (Netscape) maupun profil browser (`Set-IGAuth -Browser firefox -BrowserProfile "ig-archive"`), pemeriksaan status & versi `.venv` (`Get-IGAuth`), serta validasi kesehatan sesi sebelum unduh (`Test-IGAuth` / `ig-check`).
-- **Pengarsipan Massal & Watchlist**: Arsipkan satu akun, pipeline, `-BatchFile`, atau jadwal watchlist deklaratif via `Sync-Instagram` (`ig-sync`).
+- **Pengarsipan Massal, Watchlist & TUI**: Arsipkan satu akun, pipeline, `-BatchFile`, kelola watchlist via `Manage-IGWatchlist` (`ig-watch`), jalankan sinkronisasi otomatis via `Sync-Instagram` (`ig-sync`), atau operasikan dashboard interaktif 3-panel via `Start-IGTUI` (`ig-tui` / `ig -Interactive`).
 - **Kelengkapan Arsip Single-Process**: Posts, Reels, Stories, Highlights, dan Tagged posts diproses dalam satu proses `gallery-dl` via `extractor.instagram.include`.
 - **Anti-Duplikasi & Sinkronisasi**: Menggunakan SQLite archive permanen (`--abort` untuk `-SmartUpdate`), pelacakan identitas numerik `user_id` (`accounts.json`), serta sinkronisasi `history.json` berbasis `(Platform, VideoId)` dan `mtime`.
-- **Perlindungan Safety & Log Diagnostik**: Cek cooldown `Safety.ps1` (`Get-SafetyStatus` / strike otomatis pada exit code `3` HTTP 429) dan log rotasi harian `%APPDATA%\EmptyX\Downloader\logs\ig-YYYYMMDD.log` dengan redaksi rahasia cookie.
+- **Perlindungan Safety, Quota Guard & Log Diagnostik**: Isolasi status cooldown & kuota harian UTC per sesi `ds_user_id` (`Get-SafetyStatus`, `Get-SafetyQuota`, `Add-SafetyQuotaUsage`), eskalasi otomatis `3x VelocityLimit` dalam 24 jam menjadi `SoftBan`, gerbang kesegaran cookie (`InstagramMinCookieHours`), jeda acak antar-akun (`Get-IGJitterDelay`), serta log rotasi harian `%APPDATA%\EmptyX\Downloader\logs\ig-YYYYMMDD.log` dengan redaksi rahasia cookie.
 
 ---
 
@@ -72,10 +72,19 @@ Test-IGAuth -Online
 # 5. Perbarui tools Python di dalam .venv (gallery-dl, yt-dlp, instaloader, curl-cffi)
 Update-DLTools     # alias: dl-update
 
-# 6. Sinkronisasi watchlist deklaratif (%APPDATA%\EmptyX\Downloader\ig_watchlist.json)
-Sync-Instagram -Tag daily -OnlyStaleHours 24   # alias: ig-sync
+# 6. Kelola & sinkronisasi watchlist deklaratif (%APPDATA%\EmptyX\Downloader\ig_watchlist.json)
+Manage-IGWatchlist Add nasa -Tags "space,daily" -Types Posts,Reels   # alias: ig-watch
+ig-watch ImportFollowings -SourceUser "curator_acct" -Limit 50 -Tags "curated"
+ig-watch List -Tag daily -IncludeDisabled
+ig-watch Enable nasa                               # Mengaktifkan ulang & mereset error state
+Sync-Instagram -Tag daily -OnlyStaleHours 24       # alias: ig-sync (oldest-first + auto-skip)
+Sync-Instagram -IncludeErrored                     # Sertakan akun PRIVATE_ACCOUNT / NOT_FOUND
 
-# 7. Menghapus konfigurasi sesi
+# 7. Dashboard TUI Interaktif Instagram (Rich 3-pane)
+Start-IGTUI                                        # alias: ig-tui atau ig -Interactive
+ig-tui -Target "nasa" -DryRun
+
+# 8. Menghapus konfigurasi sesi
 Set-IGAuth -Clear
 ```
 
@@ -193,6 +202,47 @@ missav "SNOS-334" -Info
 # 6. Unduh langsung dari clipboard dan putar otomatis di media player:
 missav-clip -Play -FolderByActress
 ```
+
+---
+
+## Sistem Preset Terpadu & Multi-Platform Batch Dispatcher (`dl`, `dl-preset`)
+
+Blueprint 05 memperkenalkan sistem preset lintas-engine dan dispatcher terpadu yang secara otomatis merutekan URL ke engine terdaftar (`Instagram`, `MissAV`, `LeakGallery`) dengan sanitasi target ketat.
+
+### Preset Bawaan (`Data\presets.json`)
+
+| Preset | Fokus | Perilaku Utama |
+| :--- | :--- | :--- |
+| `Archival-Full` | Arsip penuh | Kualitas terbaik (`best`), metadata aktif, tanpa batas item artifisial. |
+| `Stealth-Safe` | Anti rate-limit | Delay konservatif (`8.0s` IG), concurrency rendah (`Threads: 4` MissAV, `2` LG). |
+| `Quick-Sync` | Sinkronisasi cepat | `SmartUpdate` aktif (`AbortAfter: 5`, `MaxItems: 30` IG), `MaxPages: 2` LG. |
+| `Mobile-Compact` | Hemat penyimpanan | `Resolution: 720p` MissAV, `Metadata: $false` lintas engine, batas item/halaman ringkas. |
+| `Dry-Audit` | Audit non-destruktif | Memetakan `-DryRun` (Instagram) dan `-Info` (MissAV / LeakGallery) tanpa mengunduh media. |
+
+* **Override Pengguna:** `Set-DLPreset` menyimpan preset custom atau override ke `%APPDATA%\EmptyX\Downloader\presets.json` tanpa mengubah file bawaan modul.
+* **Prioritas Resolusi:** `CLI Explicit > Preset > Config > Engine Default`. Parameter `-Preset` tersedia langsung pada `Get-Instagram`, `Get-MissAV`, `Get-LeakGallery`, serta `Invoke-DLBatch` (`dl`).
+
+### Parameter `Invoke-DLBatch` (Alias: `dl`)
+
+| Parameter | Tipe | Keterangan |
+| :--- | :--- | :--- |
+| `-Target` | `String[]` | Satu atau lebih URL lintas platform (mendukung *pipeline*). Target dengan awalan `-` atau karakter kontrol ditolak (`INVALID_TARGET`). |
+| `-BatchFile` | `String` | File teks UTF-8 berisi daftar URL (satu per baris; baris kosong & `#` diabaikan). |
+| `-Preset` | `String` | Nama preset yang diterapkan ke setiap engine yang cocok. |
+| `-Output` | `String` | Override direktori output untuk seluruh target pada batch ini. |
+| `-DryRun` | `Switch` | Mode pratinjau lintas platform (otomatis meneruskan `-DryRun` ke Instagram dan `-Info` ke MissAV/LeakGallery). |
+| `-StopOnError` | `Switch` | Menghentikan pemrosesan batch pada kegagalan pertama. |
+| `-PassThru` | `Switch` | Mengembalikan objek hasil terstruktur per target ke pipeline PowerShell. |
+
+---
+
+## Hardening Antrean, IPC Terisolasi & Validasi Input Engine (Blueprint 06)
+
+* **Dual Priority Queue (`Private\Core\Queue.ps1`):** Memisahkan `$Script:DLHighQueue` dan `$Script:DLNormalQueue`, menghormati `Stop-DLQueue` saat draining job aktif, memperbaiki proyeksi active job di `Get-DLQueue`, dan menjalankan worker melalui `Start-ThreadJob` (fallback `Start-Job`) + `Invoke-DLEngine` + `-Preset` tanpa memicu fatigue `Ghost.ps1`.
+* **Ghost Engine Poll-Isolation (`Private\Core\Ghost.ps1`):** `Invoke-GhostNap -NoFatigue` mencegah peningkatan counter fatigue pada jeda lokal, dan `Invoke-GhostWait` mengabaikan durasi `<= 0`.
+* **Isolated IPC Temp Directory (`Private\Core\PythonEnv.ps1`):** `New-DLTempJsonPath` membuat file `.json` unik di `%LOCALAPPDATA%\EmptyX\Downloader\ipc` (dengan auto-prune file >24 jam) menggantikan `GetTempFileName()` pada `JAVHarvest.ps1` dan `LeakGalleryHarvest.ps1`.
+* **Post-Download Launch Guard (`JAVHarvest.ps1`):** Sebelum menjalankan `-Open` (`Start-Process explorer.exe`) atau `-Play` (`Invoke-Item`), jalur file hasil unduhan diverifikasi berada di dalam direktori `$Output` dan berekstensi media (`.mp4`, `.mkv`, `.ts`, `.webm`).
+* **Python Startup Input Validation (`core/validation.py`):** `missav_engine.py` dan `leakgallery_engine.py` memvalidasi `--doh-url` (wajib `https://`), `--proxy` (`http`/`https`/`socks5`/`socks5h`), clamping `--threads` (`1..32`) & `--max-pages` (`1..100`), serta normalisasi path; kegagalan menulis JSON `INVALID_INPUT` dan keluar dengan kode `2`.
 
 ---
 © 2026 EmptyX Ecosystem. All rights reserved.

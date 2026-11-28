@@ -473,6 +473,32 @@ def main():
 
     args = parser.parse_args()
 
+    # Blueprint 06 Phase 3: Strict startup input validation before network calls
+    py_root = Path(__file__).resolve().parents[2] / "Resources" / "Python"
+    if str(py_root) not in sys.path:
+        sys.path.insert(0, str(py_root))
+    from core.validation import (
+        clamp_int,
+        resolve_safe_path,
+        validate_doh_url,
+        validate_proxy_url,
+        write_validation_error,
+    )
+
+    try:
+        args.doh_url = validate_doh_url(args.doh_url)
+        args.proxy = validate_proxy_url(args.proxy)
+        args.threads = clamp_int(args.threads, 1, 32, "threads")
+        args.max_pages = clamp_int(args.max_pages, 1, 100, "max_pages")
+        args.output_dir = str(resolve_safe_path(args.output_dir, must_exist=False))
+        if args.json_file:
+            args.json_file = str(resolve_safe_path(args.json_file, must_exist=False))
+    except ValueError as exc:
+        err_msg = str(exc)
+        print(f"[LeakGallery] Input validation failed: {err_msg}", file=sys.stderr)
+        write_validation_error(getattr(args, "json_file", None), err_msg, {"target": args.target})
+        sys.exit(2)
+
     # Parse target
     mode, params = parse_target(args.target)
     client = LeakGalleryClient(doh_url=args.doh_url, proxy=args.proxy)

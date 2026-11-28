@@ -10,10 +10,43 @@ param()
 # ─────────────────────────────────────────────────────────────────────────────
 # SCRIPT-LEVEL STATE
 # ─────────────────────────────────────────────────────────────────────────────
-$Script:DLQueue = [System.Collections.Concurrent.ConcurrentQueue[hashtable]]::new()
+$Script:DLHighQueue = [System.Collections.Concurrent.ConcurrentQueue[hashtable]]::new()
+$Script:DLNormalQueue = [System.Collections.Concurrent.ConcurrentQueue[hashtable]]::new()
 $Script:DLActiveJobs = @{}
 $Script:DLCompletedJobs = [System.Collections.Generic.List[PSCustomObject]]::new()
 $Script:DLQueueRunning = $false
+
+# ─────────────────────────────────────────────────────────────────────────────
+# INTERNAL QUEUE HELPERS
+# ─────────────────────────────────────────────────────────────────────────────
+function Get-DLQueueCount {
+    [CmdletBinding()]
+    [OutputType([int])]
+    param()
+    return ($Script:DLHighQueue.Count + $Script:DLNormalQueue.Count)
+}
+
+function Try-DequeueDLItem {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [ref]$Item
+    )
+
+    $Dequeued = $null
+    if ($Script:DLHighQueue.TryDequeue([ref]$Dequeued)) {
+        $Item.Value = $Dequeued
+        return $true
+    }
+    if ($Script:DLNormalQueue.TryDequeue([ref]$Dequeued)) {
+        $Item.Value = $Dequeued
+        return $true
+    }
+    $Item.Value = $null
+    return $false
+}
 
 # ─────────────────────────────────────────────────────────────────────────────
 # PUBLIC FUNCTIONS
@@ -50,7 +83,9 @@ function Add-DLQueueItem {
         [hashtable]$Options = @{},
 
         [ValidateSet("Normal", "High")]
-        [string]$Priority = "Normal"
+        [string]$Priority = "Normal",
+
+        [string]$Preset
     )
 
     $QueueItem = @{
@@ -59,6 +94,7 @@ function Add-DLQueueItem {
         Platform    = $Platform
         Options     = $Options
         Priority    = $Priority
+        Preset      = $Preset
         Status      = "Queued"
         AddedAt     = Get-Date
         StartedAt   = $null
@@ -67,10 +103,15 @@ function Add-DLQueueItem {
         Error       = $null
     }
 
-    $Script:DLQueue.Enqueue($QueueItem)
+    if ($Priority -eq "High") {
+        $Script:DLHighQueue.Enqueue($QueueItem)
+    }
+    else {
+        $Script:DLNormalQueue.Enqueue($QueueItem)
+    }
 
     Write-Host "Added to queue: $Url"
-    Write-Host "   Queue size: $($Script:DLQueue.Count)"
+    Write-Host "   Queue size: $(Get-DLQueueCount)"
 
     return $QueueItem.Id
 }
@@ -97,20 +138,20 @@ function Get-DLQueue {
 
     # Active jobs
     foreach ($JobId in $Script:DLActiveJobs.Keys) {
-        $Job = $Script:DLActiveJobs[$JobId]
+        $Entry = $Script:DLActiveJobs[$JobId]
+        $Item = $Entry.Item
         $AllItems.Add([PSCustomObject]@{
-                Id       = $Job.Id
-                Url      = $Job.Url
-                Platform = $Job.Platform
+                Id       = $Item.Id
+                Url      = $Item.Url
+                Platform = $Item.Platform
                 Status   = "Downloading"
-                AddedAt  = $Job.AddedAt
-                Priority = $Job.Priority
+                AddedAt  = $Item.AddedAt
+                Priority = $Item.Priority
             })
     }
 
-    # Queued items
-    $QueueArray = $Script:DLQueue.ToArray()
-    foreach ($Item in $QueueArray) {
+    # Queued items (High then Normal)
+    foreach ($Item in @($Script:DLHighQueue.ToArray()) + @($Script:DLNormalQueue.ToArray())) {
         $AllItems.Add([PSCustomObject]@{
                 Id       = $Item.Id
                 Url      = $Item.Url
@@ -155,7 +196,7 @@ function Clear-DLQueue {
         [switch]$Force
     )
 
-    $Count = $Script:DLQueue.Count
+    $Count = Get-DLQueueCount
 
     if ($Count -eq 0) {
         Write-Host "Queue is already empty." -ForegroundColor Yellow
@@ -169,9 +210,10 @@ function Clear-DLQueue {
     )
 
     if ($Confirmed) {
-        # Drain the queue
-        $null = $null
-        while ($Script:DLQueue.TryDequeue([ref]$null)) { }
+        # Drain both priority queues
+        $Discarded = $null
+        while ($Script:DLHighQueue.TryDequeue([ref]$Discarded)) { }
+        while ($Script:DLNormalQueue.TryDequeue([ref]$Discarded)) { }
 
         Write-Host "Cleared $Count item(s) from queue."
     }
@@ -206,73 +248,54 @@ function Start-DLQueue {
         $MaxConcurrent = Get-DLConfig -Key "MaxConcurrent"
     }
 
-    if ($Script:DLQueue.Count -eq 0) {
+    if ((Get-DLQueueCount) -eq 0) {
         Write-Host "Queue is empty. Use Add-DLQueueItem to add downloads." -ForegroundColor Yellow
         return
     }
 
     Write-Host "`n--- Queue Processing ---`n"
-    Write-Host "   Max concurrent: $MaxConcurrent | Queue size: $($Script:DLQueue.Count)"
+    Write-Host "   Max concurrent: $MaxConcurrent | Queue size: $(Get-DLQueueCount)"
     Write-Host ""
 
     $Script:DLQueueRunning = $true
     $Processed = 0
     $Failed = 0
+    $UseThreadJob = [bool](Get-Command Start-ThreadJob -ErrorAction SilentlyContinue)
 
-    while ($Script:DLQueue.Count -gt 0 -or $Script:DLActiveJobs.Count -gt 0) {
-        # Start new jobs up to MaxConcurrent
-        while ($Script:DLActiveJobs.Count -lt $MaxConcurrent -and $Script:DLQueue.Count -gt 0) {
+    while (($Script:DLQueueRunning -and (Get-DLQueueCount) -gt 0) -or $Script:DLActiveJobs.Count -gt 0) {
+        # Start new jobs up to MaxConcurrent only while queue is running
+        while ($Script:DLQueueRunning -and $Script:DLActiveJobs.Count -lt $MaxConcurrent -and (Get-DLQueueCount) -gt 0) {
             $Item = $null
-            if ($Script:DLQueue.TryDequeue([ref]$Item)) {
+            if (Try-DequeueDLItem -Item ([ref]$Item)) {
                 $Item.Status = "Downloading"
                 $Item.StartedAt = Get-Date
 
                 Write-Host "Starting: $($Item.Url)"
 
-                # Create a job for this download
+                # Delegate inside lightweight worker via unified Invoke-DLEngine
                 $JobScript = {
-                    param($Url, $Platform, $Options, $ModulePath)
+                    param($Url, $Options, $Preset, $ModulePath)
 
                     Import-Module $ModulePath -Force
 
-                    switch ($Platform) {
-                        "Instagram" {
-                            $Params = @{ Target = $Url; PassThru = $true }
-                            if ($Options.Output) { $Params.Output = $Options.Output }
-                            if ($Options.Posts) { $Params.Posts = $true }
-                            if ($Options.Reels) { $Params.Reels = $true }
-                            if ($Options.Stories) { $Params.Stories = $true }
-                            if ($Options.Highlights) { $Params.Highlights = $true }
-                            if ($Options.All) { $Params.All = $true }
-
-                            Get-Instagram @Params
-                        }
-                        "MissAV" {
-                            $Params = @{ Target = $Url; PassThru = $true }
-                            if ($Options.Output) { $Params.Output = $Options.Output }
-                            if ($Options.Resolution) { $Params.Resolution = $Options.Resolution }
-                            if ($Options.Threads) { $Params.Threads = $Options.Threads }
-                            if ($Options.Force) { $Params.Force = $true }
-
-                            Get-MissAV @Params
-                        }
-                        "LeakGallery" {
-                            $Params = @{ Target = $Url; PassThru = $true }
-                            if ($Options.Output) { $Params.Output = $Options.Output }
-                            if ($Options.Mode) { $Params.Mode = $Options.Mode }
-                            if ($Options.Threads) { $Params.Threads = $Options.Threads }
-
-                            Get-LeakGallery @Params
-                        }
-                        default {
-                            throw "Platform '$Platform' is not supported."
-                        }
+                    $InvokeParams = @{
+                        Url     = $Url
+                        Options = $(if ($Options) { $Options } else { @{} })
                     }
+                    if ($Preset) {
+                        $InvokeParams["Preset"] = $Preset
+                    }
+                    Invoke-DLEngine @InvokeParams
                 }
 
                 $ModulePath = Join-Path $Script:DLModuleRoot "EmptyX.Downloader.psd1"
 
-                $Job = Start-Job -ScriptBlock $JobScript -ArgumentList $Item.Url, $Item.Platform, $Item.Options, $ModulePath
+                $Job = if ($UseThreadJob) {
+                    Start-ThreadJob -ScriptBlock $JobScript -ArgumentList $Item.Url, $Item.Options, $Item.Preset, $ModulePath
+                }
+                else {
+                    Start-Job -ScriptBlock $JobScript -ArgumentList $Item.Url, $Item.Options, $Item.Preset, $ModulePath
+                }
 
                 $Script:DLActiveJobs[$Item.Id] = @{
                     Item = $Item
@@ -283,28 +306,44 @@ function Start-DLQueue {
 
         # Check for completed jobs
         $CompletedIds = [System.Collections.Generic.List[string]]::new()
-        foreach ($Id in $Script:DLActiveJobs.Keys) {
+        foreach ($Id in @($Script:DLActiveJobs.Keys)) {
             $ActiveJob = $Script:DLActiveJobs[$Id]
             $Job = $ActiveJob.Job
 
             if ($Job.State -eq "Completed" -or $Job.State -eq "Failed") {
                 $Item = $ActiveJob.Item
                 $Item.CompletedAt = Get-Date
+                $IsNativeJob = $Job -is [System.Management.Automation.Job]
 
                 if ($Job.State -eq "Completed") {
                     $Item.Status = "Completed"
-                    $Item.Result = Receive-Job -Job $Job
+                    $Item.Result = if ($IsNativeJob) {
+                        Receive-Job -Job $Job
+                    }
+                    elseif ($Job.PSObject.Properties['Result']) {
+                        $Job.Result
+                    }
+                    else {
+                        $null
+                    }
                     Write-Host "Completed: $($Item.Url)"
                     $Processed++
                 }
                 else {
                     $Item.Status = "Failed"
-                    $Item.Error = $Job.ChildJobs[0].JobStateInfo.Reason.Message
+                    $Item.Error = if ($Job.ChildJobs -and $Job.ChildJobs.Count -gt 0 -and $Job.ChildJobs[0].JobStateInfo.Reason) {
+                        $Job.ChildJobs[0].JobStateInfo.Reason.Message
+                    }
+                    else {
+                        "Job failed"
+                    }
                     Write-Error "Failed: $($Item.Url) - $($Item.Error)"
                     $Failed++
                 }
 
-                Remove-Job -Job $Job -Force
+                if ($IsNativeJob) {
+                    Remove-Job -Job $Job -Force
+                }
                 $Script:DLCompletedJobs.Add($Item)
                 $CompletedIds.Add($Id)
             }
@@ -315,19 +354,28 @@ function Start-DLQueue {
             $Script:DLActiveJobs.Remove($Id)
         }
 
-        # Brief pause to avoid busy-waiting
-        # Brief pause to avoid busy-waiting
-        if ($Script:DLActiveJobs.Count -gt 0 -or $Script:DLQueue.Count -gt 0) {
-            # Use Ghost Nap (Low Jitter) instead of static sleep
-            if (Get-Command Invoke-GhostNap -ErrorAction SilentlyContinue) {
-                Invoke-GhostNap -BaseSeconds 0.5 -Jitter 0.1
+        # Event-driven wait (never invokes Ghost fatigue during local queue polling)
+        if ($Script:DLActiveJobs.Count -gt 0) {
+            $RunningJobs = @(
+                foreach ($Entry in $Script:DLActiveJobs.Values) {
+                    if ($Entry.Job -is [System.Management.Automation.Job]) {
+                        $Entry.Job
+                    }
+                }
+            )
+            if ($RunningJobs.Count -gt 0) {
+                Wait-Job -Job $RunningJobs -Any -Timeout 1 | Out-Null
             }
             else {
-                Start-Sleep -Milliseconds 500
+                Start-Sleep -Milliseconds 200
             }
+        }
+        elseif ($Script:DLQueueRunning -and (Get-DLQueueCount) -gt 0) {
+            Start-Sleep -Milliseconds 200
         }
     }
 
+    $Script:DLQueueRunning = $false
     Write-Host ""
     Write-Host "Queue processed: $Processed succeeded, $Failed failed"
 }

@@ -104,6 +104,38 @@ Reset-SafetyStatus -Platform Instagram
 
 ---
 
+### 6. Sistem Preset Terpadu (`dl-preset`) & Batch Dispatcher (`dl`)
+Gunakan preset lintas-engine (`Archival-Full`, `Stealth-Safe`, `Quick-Sync`, `Mobile-Compact`, `Dry-Audit`) langsung di `Get-Instagram`, `Get-MissAV`, `Get-LeakGallery`, atau lewat dispatcher multi-platform `Invoke-DLBatch` (`dl`). Urutan prioritas parameter selalu **`CLI > Preset > Config > Engine Default`**:
+
+```powershell
+# Lihat seluruh preset bawaan & custom user:
+dl-preset
+
+# Buat atau override preset user (%APPDATA%\EmptyX\Downloader\presets.json):
+Set-DLPreset -Name "Nightly-IG" -Description "Sync harian" -Engines @{
+    Instagram = @{ SmartUpdate = $true; MaxItems = 25 }
+}
+
+# Jalankan preset langsung di engine spesifik (flag CLI tetap menang):
+ig "nasa" -Preset Dry-Audit
+missav "ssis-123" -Preset Mobile-Compact -Resolution 1080p
+lg "arikytsya" -Preset Quick-Sync
+
+# Dispatch URL campuran lintas platform (atau via -BatchFile):
+dl "https://instagram.com/nasa", "https://missav.com/ssis-123" -Preset Dry-Audit -PassThru
+dl -BatchFile "mixed_urls.txt" -Preset Quick-Sync -DryRun
+```
+
+---
+
+### 7. Hardening Antrean, IPC Terisolasi & Validasi Input (Blueprint 06)
+* **Priority Queue (`Queue.ps1`):** Antrean terpisah `High` vs `Normal`, `Stop-DLQueue` menghentikan dispatch baru sambil menyelesaikan job aktif, worker ringan via `Start-ThreadJob` + `Invoke-DLEngine`, serta polling bebas fatigue (`Wait-Job`).
+* **Ghost Poll-Isolation (`Ghost.ps1`):** Switch `-NoFatigue` pada `Invoke-GhostNap` dan guard durasi `<= 0` pada `Invoke-GhostWait`.
+* **Isolated IPC & Launch Guard (`PythonEnv.ps1`, `JAVHarvest.ps1`, `LeakGalleryHarvest.ps1`):** File `--json-file` dialokasikan di `%LOCALAPPDATA%\EmptyX\Downloader\ipc\*.json` (`New-DLTempJsonPath`) dengan pembersihan otomatis file >24 jam; `-Open`/`-Play` MissAV hanya mengizinkan file di dalam direktori `-Output` dengan ekstensi media (`.mp4`, `.mkv`, `.ts`, `.webm`).
+* **Validasi Input Engine Python (`core/validation.py`):** `missav_engine.py` dan `leakgallery_engine.py` memvalidasi `--doh-url` (`https://`), `--proxy` (`http`/`https`/`socks5`/`socks5h`), batas `--threads` (`1..32`) dan `--max-pages` (`1..100`), serta path kanonis sebelum permintaan jaringan (exit code `2` + JSON `INVALID_INPUT` bila gagal).
+
+---
+
 ## Struktur Penyimpanan Hasil Unduhan
 
 ```text
@@ -139,6 +171,9 @@ E:\IDM\IG\
 | `Move-IGDownload` | `Sort-IGDownload` | Mengorganisir folder media manual. |
 | `Get-MissAV` | `missav` | Mengunduh video MissAV & pencarian/TUI (`missav-tui`). |
 | `Get-LeakGallery` | `leakgallery`, `lg` | Mengunduh profil/post LeakGallery. |
+| `Invoke-DLBatch` | `dl` | Batch dispatcher lintas-platform (Instagram, MissAV, LeakGallery) dengan dukungan `-Preset` & `-DryRun`. |
+| `Get-DLPreset` | `dl-preset` | Menampilkan daftar & detail preset bawaan maupun custom user. |
+| `Set-DLPreset` | - | Membuat, menimpa, atau menghapus (`-Remove`) preset user di `%APPDATA%\EmptyX\Downloader\presets.json`. |
 | `Get-DLConfig` / `Set-DLConfig` | - | Melihat / mengubah konfigurasi downloader. |
 | `Get-DLHistory` | `dlh` | Melihat riwayat unduhan terpadu (`history.json`). |
 | `Get-SafetyStatus` / `Reset-SafetyStatus` | - | Memeriksa / mereset status cooldown safety per platform. |

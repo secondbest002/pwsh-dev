@@ -33,6 +33,9 @@ function Invoke-GhostWait {
         [string]$Message,
         [double]$Seconds
     )
+    if ($Seconds -le 0) {
+        return
+    }
     if (Get-Command Write-SereneLog -ErrorAction SilentlyContinue) {
         Write-SereneLog -Message $Message -Style "Info"
     }
@@ -61,25 +64,33 @@ function Invoke-GhostNap {
     [CmdletBinding()]
     param(
         [double]$BaseSeconds = 5.0,
-        [double]$Jitter = 1.5
+        [double]$Jitter = 1.5,
+        [switch]$NoFatigue
     )
 
     # 1. Calculate random duration (Gaussian)
     $Duration = Get-GaussianRandom -Mean $BaseSeconds -StdDev $Jitter
 
-    # 2. Hard limits (Humans don't react in 0s, and don't stare for 2 mins usually)
-    if ($Duration -lt 1.5) { $Duration = 1.5 }
+    # 2. Hard limits
+    if ($NoFatigue) {
+        if ($Duration -lt 0.05) { $Duration = 0.05 }
+    }
+    else {
+        if ($Duration -lt 1.5) { $Duration = 1.5 }
+    }
     if ($Duration -gt ($BaseSeconds * 3)) { $Duration = $BaseSeconds * 3 }
 
-    # 3. Increment fatigue counter
-    $Script:GhostActionCount++
+    # 3. Increment fatigue counter only for remote-facing actions
+    if (-not $NoFatigue) {
+        $Script:GhostActionCount++
+    }
 
     # 4. Wait with stealth log
     $IconGhost = [char]0xF6E2 # nf-mdi-ghost
     Invoke-GhostWait -Message "$IconGhost Ghost Nap: $('{0:N2}' -f $Duration)s" -Seconds $Duration
 
     # 5. Check for Coffee Break
-    if ($Script:GhostActionCount -ge $Script:GhostNextCoffeeBreak) {
+    if (-not $NoFatigue -and $Script:GhostActionCount -ge $Script:GhostNextCoffeeBreak) {
         Invoke-GhostSleep
     }
 }
