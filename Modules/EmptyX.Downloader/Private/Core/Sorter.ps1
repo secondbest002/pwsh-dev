@@ -6,10 +6,13 @@
 # SORT PATTERNS
 # ─────────────────────────────────────────────────────────────────────────────
 $Script:DLSortPatterns = @{
-    ByDate     = "{Year}\{Month}\{Title}.{ext}"
-    ByChannel  = "{Channel}\{Title}.{ext}"
-    ByPlatform = "{Platform}\{Year}\{Title}.{ext}"
-    ByFormat   = "{Format}\{Title}.{ext}"
+    ByDate        = "{Year}\{Month}\{Title}.{ext}"
+    ByChannel     = "{Channel}\{Title}.{ext}"
+    ByPlatform    = "{Platform}\{Year}\{Title}.{ext}"
+    ByFormat      = "{Format}\{Title}.{ext}"
+    ByCreatorDate = "{Channel}\{Year}-{Month}\{Title}.{ext}"
+    ByResolution  = "{Resolution}\{Channel}\{Title}.{ext}"
+    FlatCode      = "{Code} - {Title}.{ext}"
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -112,8 +115,12 @@ function Get-DLSortedPath {
 
         [string]$BasePath,
 
-        [ValidateSet("ByDate", "ByChannel", "ByPlatform", "ByFormat", "Custom", "Smart")]
+        [ValidateSet("ByDate", "ByChannel", "ByPlatform", "ByFormat", "ByCreatorDate", "ByResolution", "FlatCode", "Custom", "Smart")]
         [string]$Pattern,
+
+        [string]$Resolution = "Unknown",
+
+        [string]$Code = "",
 
         # When set, returns path only without creating directories
         # Use for path calculation/display; omit during actual download
@@ -186,15 +193,18 @@ function Get-DLSortedPath {
     $Ext = $Extension.TrimStart('.')
 
     # Prepare substitution values
+    $SafeCode = if ([string]::IsNullOrWhiteSpace($Code)) { "UNKNOWN" } else { Get-SafeFileName -Name $Code }
     $Values = @{
-        Year     = $Date.ToString("yyyy")
-        Month    = $Date.ToString("MM")
-        Day      = $Date.ToString("dd")
-        Title    = Get-SafeFileName -Name $Title
-        ext      = $Ext
-        Platform = Get-SafeFileName -Name $Platform
-        Channel  = Get-SafeFileName -Name $Channel
-        Format   = Get-FormatCategory -Extension $Ext
+        Year       = $Date.ToString("yyyy")
+        Month      = $Date.ToString("MM")
+        Day        = $Date.ToString("dd")
+        Title      = Get-SafeFileName -Name $Title
+        ext        = $Ext
+        Platform   = Get-SafeFileName -Name $Platform
+        Channel    = Get-SafeFileName -Name $Channel
+        Format     = Get-FormatCategory -Extension $Ext
+        Resolution = Get-SafeFileName -Name $Resolution
+        Code       = $SafeCode
     }
 
     # Apply substitutions
@@ -203,8 +213,17 @@ function Get-DLSortedPath {
         $RelativePath = $RelativePath -replace "\{$Key\}", $Values[$Key]
     }
 
-    # Build full path
+    if ([System.IO.Path]::IsPathRooted($RelativePath)) {
+        throw "[Sorter] Resolved output path escapes base directory: '$RelativePath'"
+    }
+
+    # Build full path & enforce base directory containment
     $FullPath = Join-Path $BasePath $RelativePath
+    $FullBase = [System.IO.Path]::GetFullPath($BasePath).TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+    $FullTarget = [System.IO.Path]::GetFullPath($FullPath)
+    if (-not $FullTarget.StartsWith($FullBase, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "[Sorter] Resolved output path escapes base directory: '$FullPath'"
+    }
 
     # Only create directory if NOT in NoCreate mode
     if (-not $NoCreate) {

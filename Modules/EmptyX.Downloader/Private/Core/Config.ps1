@@ -11,11 +11,32 @@ $Script:DLConfigPath = $null
 # ─────────────────────────────────────────────────────────────────────────────
 # DEFAULT CONFIGURATION
 # ─────────────────────────────────────────────────────────────────────────────
+function Get-DLDefaultRootPath {
+    <#
+    .SYNOPSIS
+        Resolves the default root download directory (E:\IDM if E:\ exists, else MyVideos\EmptyX).
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+
+    if (Test-Path "E:\") {
+        return "E:\IDM"
+    }
+
+    $MyVideos = [Environment]::GetFolderPath('MyVideos')
+    if ([string]::IsNullOrWhiteSpace($MyVideos)) {
+        $MyVideos = [System.IO.Path]::Combine($HOME, 'Videos')
+    }
+    return [System.IO.Path]::Combine($MyVideos, 'EmptyX')
+}
+
+$Script:DLDefaultRoot = Get-DLDefaultRootPath
 $Script:DLDefaultConfig = @{
     # Download location settings
-    DefaultPath          = "E:\IDM"
-    InstagramPath        = "E:\IDM\IG"
-    InstagramArchivePath = "E:\IDM\IG\.archive\gallery_dl_archive.sqlite"
+    DefaultPath          = $Script:DLDefaultRoot
+    InstagramPath        = [System.IO.Path]::Combine($Script:DLDefaultRoot, "IG")
+    InstagramArchivePath = [System.IO.Path]::Combine($Script:DLDefaultRoot, "IG", ".archive", "gallery_dl_archive.sqlite")
 
     # Authentication Settings
     InstagramCookiePath  = [System.IO.Path]::Combine($env:APPDATA, "EmptyX", "cookies.txt")
@@ -32,20 +53,27 @@ $Script:DLDefaultConfig = @{
     CustomPattern        = "{Username}\{Category}\{Title}.{ext}"
 
     # Anti-ban Pacing & Performance
-    RequestDelay         = 3
-    BatchSize            = 20
-    BatchSleep           = 60
-    MaxConcurrent        = 1
-    RetryCount           = 4
-    RetryDelay           = 3
+    RequestDelay              = 3
+    BatchSize                 = 20
+    BatchSleep                = 60
+    MaxConcurrent             = 1
+    RetryCount                = 4
+    RetryDelay                = 3
+
+    # Instagram Account Resilience & Quota Guard
+    InstagramDailyItemLimit   = 500
+    InstagramSessionItemLimit = 200
+    InstagramMinCookieHours   = 48
+    InstagramAccountDelayMin  = 15.0
+    InstagramAccountDelayMax  = 45.0
 
     # JAV Acquisition Settings
-    JAVStoragePath       = "E:\IDM\Videos"
+    JAVStoragePath       = [System.IO.Path]::Combine($Script:DLDefaultRoot, "Videos")
     JAVPreferredQuality  = "best"
     JAVThreads           = 16
 
     # LeakGallery Acquisition Settings
-    LeakGalleryPath      = "E:\IDM\LG"
+    LeakGalleryPath      = [System.IO.Path]::Combine($Script:DLDefaultRoot, "LG")
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -163,6 +191,8 @@ function Get-DLConfig {
             "SortPattern", "CustomPattern",
             "RequestDelay", "BatchSize", "BatchSleep",
             "MaxConcurrent", "RetryCount", "RetryDelay",
+            "InstagramDailyItemLimit", "InstagramSessionItemLimit",
+            "InstagramMinCookieHours", "InstagramAccountDelayMin", "InstagramAccountDelayMax",
             "JAVStoragePath", "JAVPreferredQuality", "JAVThreads",
             "LeakGalleryPath"
         )]
@@ -209,6 +239,8 @@ function Set-DLConfig {
             "SortPattern", "CustomPattern",
             "RequestDelay", "BatchSize", "BatchSleep",
             "MaxConcurrent", "RetryCount", "RetryDelay",
+            "InstagramDailyItemLimit", "InstagramSessionItemLimit",
+            "InstagramMinCookieHours", "InstagramAccountDelayMin", "InstagramAccountDelayMax",
             "JAVStoragePath", "JAVPreferredQuality", "JAVThreads",
             "LeakGalleryPath"
         )]

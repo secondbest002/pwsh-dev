@@ -67,6 +67,7 @@ function Get-LeakGallery {
         # 4. Pipeline batch download from text file:
         Get-Content creators.txt | Get-LeakGallery -MaxPages 2
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '')]
     [CmdletBinding(DefaultParameterSetName = "Direct")]
     [Alias("leakgallery", "lg")]
     param(
@@ -100,10 +101,19 @@ function Get-LeakGallery {
 
         [switch]$Force,
 
+        [string]$Preset,
+
         [switch]$PassThru
     )
 
     begin {
+        if ($Preset -and (Get-Command -Name 'Resolve-DLPresetParameters' -ErrorAction SilentlyContinue)) {
+            $PresetParams = Resolve-DLPresetParameters -PresetName $Preset -Engine "LeakGallery" -BoundParameters $PSBoundParameters
+            foreach ($PKey in $PresetParams.Keys) {
+                Set-Variable -Name $PKey -Value $PresetParams[$PKey] -Scope Local
+            }
+        }
+
         $AllTargets = [System.Collections.Generic.List[string]]::new()
         $Results = [System.Collections.Generic.List[PSCustomObject]]::new()
 

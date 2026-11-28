@@ -75,6 +75,7 @@
         # 5. Organize into actress subfolder:
         missav "snos-334" -FolderByActress
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '')]
     [CmdletBinding(DefaultParameterSetName = "Direct")]
     [Alias("missav")]
     param(
@@ -123,10 +124,19 @@
 
         [string]$DoHUrl = "https://cloudflare-dns.com/dns-query",
 
+        [string]$Preset,
+
         [switch]$PassThru
     )
 
     begin {
+        if ($Preset -and (Get-Command -Name 'Resolve-DLPresetParameters' -ErrorAction SilentlyContinue)) {
+            $PresetParams = Resolve-DLPresetParameters -PresetName $Preset -Engine "MissAV" -BoundParameters $PSBoundParameters
+            foreach ($PKey in $PresetParams.Keys) {
+                Set-Variable -Name $PKey -Value $PresetParams[$PKey] -Scope Local
+            }
+        }
+
         if ($PSCmdlet.ParameterSetName -eq "Interactive" -or $Interactive) {
             Start-MissAV -Output $Output -Resolution $Resolution
             return
@@ -138,16 +148,7 @@
         $TotalFailed = 0
 
         # Resolve Default Storage
-        if (-not $Output) {
-            $SavedJAVPath = Get-DLConfig -Key "JAVStoragePath" -ErrorAction SilentlyContinue
-            if ($SavedJAVPath) {
-                $Output = $SavedJAVPath
-            }
-            else {
-                $DefaultRoot = Get-DLConfig -Key "DefaultPath" -ErrorAction SilentlyContinue
-                $Output = if ($DefaultRoot) { Join-Path $DefaultRoot "Videos" } else { "E:\IDM\Videos" }
-            }
-        }
+        $Output = Resolve-MissAVStoragePath -Output $Output
     }
 
     process {
@@ -162,7 +163,7 @@
             try {
                 $Clip = Get-Clipboard
                 if ($Clip) {
-                    $RegexMatches = [regex]::Matches($Clip, '([a-zA-Z0-9]+-[a-zA-Z0-9]+|https?://[^\s]+missav[^\s]+)')
+                    $RegexMatches = [regex]::Matches($Clip, '(?i)(https?://[^\s]*missav[^\s]+|\b(?:FC2-PPV-\d{5,8}|[a-zA-Z]{2,6}-\d{2,7})\b)')
                     foreach ($m in $RegexMatches) {
                         $TargetsToProcess.Add($m.Value)
                     }
@@ -268,7 +269,7 @@
                 }
             }
             catch {
-                Write-Host "[MissAV] Exception occurred: $_" -ForegroundColor Red
+                Write-Error "[MissAV] Exception occurred for '$Item': $_"
                 $TotalFailed++
             }
         }

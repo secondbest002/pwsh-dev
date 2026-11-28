@@ -209,11 +209,14 @@ function Invoke-DLEngine {
         Invokes the appropriate engine for a URL.
     .DESCRIPTION
         Finds the engine for the URL and invokes its handler with the
-        provided options. This is the main dispatch mechanism.
+        provided options and optional preset resolution. Strips unsupported
+        option keys via handler parameter introspection.
     .PARAMETER Url
         URL to download.
     .PARAMETER Options
         Hashtable of download options passed to the engine.
+    .PARAMETER Preset
+        Optional preset name resolved for the matched engine.
     .EXAMPLE
         Invoke-DLEngine -Url "https://missav.com/ssis-123" -Options @{ Resolution = "1080p" }
     #>
@@ -222,7 +225,9 @@ function Invoke-DLEngine {
         [Parameter(Mandatory, Position = 0)]
         [string]$Url,
 
-        [hashtable]$Options = @{}
+        [hashtable]$Options = @{},
+
+        [string]$Preset
     )
 
     $Engine = Get-DLEngine -Url $Url
@@ -237,21 +242,63 @@ function Invoke-DLEngine {
 
     Write-Verbose "[Registry] Dispatching to engine: $($Engine.Name)"
 
-    # Add URL to options
-    $Options['Url'] = $Url
-    $Options['Engine'] = $Engine.Name
-
-    # Invoke handler
     $Handler = $Engine.Handler
+    $AllowedParams = @()
     if ($Handler -is [string]) {
-        # Function name
-        & $Handler @Options
+        $CmdInfo = Get-Command -Name $Handler -ErrorAction SilentlyContinue
+        if ($CmdInfo -and $CmdInfo.Parameters) {
+            $AllowedParams = @($CmdInfo.Parameters.Keys)
+        }
     }
     elseif ($Handler -is [scriptblock]) {
-        # ScriptBlock
-        & $Handler @Options
+        if ($Handler.Ast -and $Handler.Ast.Body -and $Handler.Ast.Body.ParamBlock) {
+            $AllowedParams = @($Handler.Ast.Body.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
+        }
     }
     else {
         throw "Invalid handler type for engine: $($Engine.Name)"
     }
+
+    $CallerOptions = @{}
+    if ($Options) {
+        foreach ($K in $Options.Keys) {
+            if ($K -in @('Url', 'Engine', 'Target')) {
+                continue
+            }
+            $CallerOptions[$K] = $Options[$K]
+        }
+    }
+
+    $MergedOptions = @{}
+    if (-not [string]::IsNullOrWhiteSpace($Preset)) {
+        if (-not (Get-Command -Name 'Resolve-DLPresetParameters' -ErrorAction SilentlyContinue)) {
+            . (Join-Path $PSScriptRoot "Presets.ps1")
+        }
+        $PresetParams = Resolve-DLPresetParameters -PresetName $Preset -Engine $Engine.Name -BoundParameters $CallerOptions -ValidParameters $AllowedParams
+        foreach ($PK in $PresetParams.Keys) {
+            $MergedOptions[$PK] = $PresetParams[$PK]
+        }
+    }
+
+    foreach ($CK in $CallerOptions.Keys) {
+        $MergedOptions[$CK] = $CallerOptions[$CK]
+    }
+
+    $DispatchParams = @{}
+    if ($AllowedParams.Count -gt 0 -and ('Target' -notin $AllowedParams) -and ('Url' -in $AllowedParams)) {
+        $DispatchParams['Url'] = $Url
+    }
+    else {
+        $DispatchParams['Target'] = $Url
+    }
+
+    foreach ($Key in $MergedOptions.Keys) {
+        if ($AllowedParams.Count -gt 0 -and ($Key -notin $AllowedParams)) {
+            Write-Warning "[Registry] Parameter '$Key' is not supported by handler '$Handler' for engine '$($Engine.Name)'; ignoring."
+            continue
+        }
+        $DispatchParams[$Key] = $MergedOptions[$Key]
+    }
+
+    & $Handler @DispatchParams
 }

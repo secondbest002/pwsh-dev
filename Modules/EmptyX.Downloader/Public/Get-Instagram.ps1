@@ -69,6 +69,40 @@ function Resolve-IGBrowserSpec {
     return $BaseBrowser
 }
 
+function Resolve-IGSessionKey {
+    <#
+    .SYNOPSIS
+        Derives an isolated session identifier from Netscape cookies or browser specification.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [string]$CookiesPath,
+        [string]$BrowserSpec
+    )
+
+    if ($CookiesPath) {
+        if (Test-Path $CookiesPath -PathType Leaf) {
+            try {
+                $Raw = Get-Content -Path $CookiesPath -Raw -Encoding UTF8 -ErrorAction Stop
+                if ($Raw -match '(?m)^(?:#HttpOnly_)?\.?instagram\.com\t[^\t]*\t[^\t]*\t[^\t]*\t[^\t]*\tds_user_id\t(\d+)\s*$') {
+                    return "uid:$($Matches[1])"
+                }
+            }
+            catch {
+                Write-Verbose "[Get-Instagram] Unable to parse ds_user_id from ${CookiesPath}: $_"
+            }
+        }
+        return "cookies:$([System.IO.Path]::GetFileName($CookiesPath))"
+    }
+
+    if ($BrowserSpec) {
+        return "browser:$($BrowserSpec.Trim().ToLowerInvariant())"
+    }
+
+    return "anonymous"
+}
+
 function Get-Instagram {
     <#
     .SYNOPSIS
@@ -158,6 +192,9 @@ function Get-Instagram {
     .PARAMETER PassThru
         Returns the execution result object.
 
+    .PARAMETER Interactive
+        Launches the interactive Instagram TUI dashboard (Start-IGTUI / ig-tui). Alias: -TUI.
+
     .EXAMPLE
         # Archive single account (all posts, reels, stories):
         ig "natgeo"
@@ -214,10 +251,21 @@ function Get-Instagram {
         [switch]$NoSort,
         [switch]$EmergencyMode,
         [switch]$Force,
-        [switch]$PassThru
+        [switch]$PassThru,
+        [string]$Preset,
+
+        [Alias("TUI")]
+        [switch]$Interactive
     )
 
     begin {
+        if ($Preset -and (Get-Command -Name 'Resolve-DLPresetParameters' -ErrorAction SilentlyContinue)) {
+            $PresetParams = Resolve-DLPresetParameters -PresetName $Preset -Engine "Instagram" -BoundParameters $PSBoundParameters
+            foreach ($PKey in $PresetParams.Keys) {
+                Set-Variable -Name $PKey -Value $PresetParams[$PKey] -Scope Local
+            }
+        }
+
         $AllTargets = [System.Collections.Generic.List[string]]::new()
         $BatchFileMissing = $false
 
@@ -269,6 +317,24 @@ function Get-Instagram {
             return
         }
 
+        if ($Interactive) {
+            if ($AllTargets.Count -gt 1) {
+                Write-Warning "Multiple targets passed to -Interactive; pre-selecting first target '$($AllTargets[0])'."
+            }
+            $TuiParams = @{}
+            if ($AllTargets.Count -gt 0) { $TuiParams["Target"] = $AllTargets[0] }
+            if ($Output) { $TuiParams["Output"] = $Output }
+            if ($Archive) { $TuiParams["Archive"] = $Archive }
+            if ($Cookies) { $TuiParams["Cookies"] = $Cookies }
+            if ($BrowserCookies) { $TuiParams["BrowserCookies"] = $BrowserCookies }
+            if ($BrowserProfile) { $TuiParams["BrowserProfile"] = $BrowserProfile }
+            if ($DryRun) { $TuiParams["DryRun"] = $true }
+            if ($PSBoundParameters.ContainsKey('SmartUpdate')) { $TuiParams["SmartUpdate"] = [bool]$SmartUpdate }
+            if ($PSBoundParameters.ContainsKey('AbortAfter')) { $TuiParams["AbortAfter"] = $AbortAfter }
+            Start-IGTUI @TuiParams
+            return
+        }
+
         if ($AllTargets.Count -eq 0) {
             Write-Host "No Instagram account or valid batch target specified." -ForegroundColor Yellow
             Write-Host "Usage: ig <username> [-Stories] [-Reels] [-BatchFile <file.txt>]" -ForegroundColor Gray
@@ -277,24 +343,6 @@ function Get-Instagram {
                 return (New-IGPassThruResult -Success $false -ExitCode 1 -ErrorCategory "INPUT_ERROR")
             }
             return
-        }
-
-        # Safety Pre-Check (override only when -Force is set)
-        if (Get-Command Get-SafetyStatus -ErrorAction SilentlyContinue) {
-            $Safety = Get-SafetyStatus -Platform "Instagram"
-            if ($Safety -and $Safety.IsBlocked) {
-                if ($Force) {
-                    Write-Warning "Instagram safety cooldown ($($Safety.Status)) bypassed via -Force: $($Safety.Reason)"
-                }
-                else {
-                    Write-Warning "Instagram safety block active ($($Safety.Status)): $($Safety.Reason). Recovery in: $($Safety.EstimatedRecovery). Use -Force to override."
-                    $global:LASTEXITCODE = 3
-                    if ($PassThru) {
-                        return (New-IGPassThruResult -Targets $AllTargets.ToArray() -Success $false -ExitCode 3 -ErrorCategory "SAFETY_BLOCKED")
-                    }
-                    return
-                }
-            }
         }
 
         # Resolve Output Path
@@ -357,6 +405,103 @@ function Get-Instagram {
             }
         }
 
+        $SessionKey = Resolve-IGSessionKey -CookiesPath $EffectiveCookies -BrowserSpec $EffectiveBrowser
+
+        # Safety Pre-Check (override only when -Force is set)
+        if (Get-Command Get-SafetyStatus -ErrorAction SilentlyContinue) {
+            $Safety = Get-SafetyStatus -Platform "Instagram" -SessionKey $SessionKey
+            if ($Safety -and $Safety.IsBlocked) {
+                if ($Force) {
+                    Write-Warning "Instagram safety cooldown ($($Safety.Status)) bypassed via -Force: $($Safety.Reason)"
+                }
+                else {
+                    Write-Warning "Instagram safety block active ($($Safety.Status)): $($Safety.Reason). Recovery in: $($Safety.EstimatedRecovery). Use -Force to override."
+                    $global:LASTEXITCODE = 3
+                    if ($PassThru) {
+                        return (New-IGPassThruResult -Targets $AllTargets.ToArray() -Success $false -ExitCode 3 -ErrorCategory "SAFETY_BLOCKED" -Output $DestDir -Archive $ArchiveFile)
+                    }
+                    return
+                }
+            }
+        }
+
+        # Pre-Flight Cookie Freshness Gate on multi-target batch runs
+        $IsBatchInvocation = ($AllTargets.Count -gt 1) -or ($PSCmdlet.ParameterSetName -eq "Batch")
+        if ($IsBatchInvocation -and -not $DryRun -and -not $Force -and $EffectiveCookies) {
+            $MinCookieCfg = Get-DLConfig -Key "InstagramMinCookieHours"
+            $MinHours = if ($null -ne $MinCookieCfg) { [double]$MinCookieCfg } else { 48.0 }
+            if ($MinHours -gt 0 -and (Get-Command Invoke-DLPython -ErrorAction SilentlyContinue)) {
+                $InvariantGate = [System.Globalization.CultureInfo]::InvariantCulture
+                $global:LASTEXITCODE = 0
+                $RawGate = @(Invoke-DLPython -ArgumentList @(
+                        "-m", "core.auth_check",
+                        "--cookies", $EffectiveCookies,
+                        "--min-cookie-hours", $MinHours.ToString($InvariantGate),
+                        "--skip-binary-check",
+                        "--json"
+                    ))
+                $GateJson = ($RawGate | ForEach-Object { if ($null -ne $_) { $_.ToString() } }) -join "`n"
+                if (-not [string]::IsNullOrWhiteSpace($GateJson)) {
+                    try {
+                        $GateReport = $GateJson | ConvertFrom-Json -ErrorAction Stop
+                        if ($null -ne $GateReport -and $GateReport.is_valid -eq $false) {
+                            $GateErr = if ($GateReport.errors) { (@($GateReport.errors) -join "; ") } else { "Instagram sessionid cookie failed minimum freshness threshold (${MinHours}h)." }
+                            Write-Error $GateErr
+                            $global:LASTEXITCODE = 2
+                            if ($PassThru) {
+                                return (New-IGPassThruResult -Targets $AllTargets.ToArray() -Success $false -ExitCode 2 -ErrorCategory "AUTH_REQUIRED" -Output $DestDir -Archive $ArchiveFile)
+                            }
+                            return
+                        }
+                    }
+                    catch {
+                        Write-Verbose "[Get-Instagram] Unable to parse core.auth_check output: $_"
+                    }
+                }
+            }
+        }
+
+        # Daily & Session Quota Pre-Flight Guard
+        $Quota = $null
+        if (Get-Command Get-SafetyQuota -ErrorAction SilentlyContinue) {
+            $Quota = Get-SafetyQuota -Platform "Instagram" -SessionKey $SessionKey
+            if ($null -ne $Quota -and $Quota.IsExhausted -and -not $DryRun -and -not $Force) {
+                Write-Warning "Instagram daily quota exhausted ($($Quota.Downloaded)/$($Quota.Limit)) for session '$SessionKey'. Resets at $($Quota.ResetAtUtc). Use -Force to override."
+                $global:LASTEXITCODE = 3
+                if ($PassThru) {
+                    return (New-IGPassThruResult -Targets $AllTargets.ToArray() -Success $false -ExitCode 3 -ErrorCategory "QUOTA_EXCEEDED" -Output $DestDir -Archive $ArchiveFile)
+                }
+                return
+            }
+        }
+
+        $EffectiveMaxItems = $MaxItems
+        if (-not $DryRun -and -not $Force) {
+            $SessionCapCfg = Get-DLConfig -Key "InstagramSessionItemLimit"
+            $SessionCap = if ($null -ne $SessionCapCfg -and [int]$SessionCapCfg -gt 0) { [int]$SessionCapCfg } else { 0 }
+            $DailyRemaining = if ($null -ne $Quota -and $null -ne $Quota.Remaining) { [int]$Quota.Remaining } else { 0 }
+
+            $QuotaCeiling = 0
+            if ($SessionCap -gt 0 -and $DailyRemaining -gt 0) {
+                $QuotaCeiling = [Math]::Min($SessionCap, $DailyRemaining)
+            }
+            elseif ($SessionCap -gt 0) {
+                $QuotaCeiling = $SessionCap
+            }
+            elseif ($DailyRemaining -gt 0) {
+                $QuotaCeiling = $DailyRemaining
+            }
+
+            if ($QuotaCeiling -gt 0) {
+                if ($EffectiveMaxItems -gt 0) {
+                    $EffectiveMaxItems = [Math]::Min($EffectiveMaxItems, $QuotaCeiling)
+                }
+                else {
+                    $EffectiveMaxItems = $QuotaCeiling
+                }
+            }
+        }
+
         if ($IsAnonymous) {
             Write-Warning "Running in Anonymous Mode (no cookies/browser session)."
             if ($Stories -or $Highlights) {
@@ -369,141 +514,199 @@ function Get-Instagram {
             }
         }
 
-        # Build Arguments for Python Core
-        $PyArgs = [System.Collections.Generic.List[string]]::new()
-        $PyArgs.Add("main.py")
-
-        foreach ($T in $AllTargets) {
-            $PyArgs.Add($T)
-        }
+        # Build base option arguments (targets and --max-items attached per batch/run)
+        $BasePyArgs = [System.Collections.Generic.List[string]]::new()
 
         # Content Types
-        if ($All) { $PyArgs.Add("--all") }
-        if ($Posts) { $PyArgs.Add("--posts") }
-        if ($Reels) { $PyArgs.Add("--reels") }
-        if ($Stories) { $PyArgs.Add("--stories") }
-        if ($Highlights) { $PyArgs.Add("--highlights") }
-        if ($Tagged) { $PyArgs.Add("--tagged") }
+        if ($All) { $BasePyArgs.Add("--all") }
+        if ($Posts) { $BasePyArgs.Add("--posts") }
+        if ($Reels) { $BasePyArgs.Add("--reels") }
+        if ($Stories) { $BasePyArgs.Add("--stories") }
+        if ($Highlights) { $BasePyArgs.Add("--highlights") }
+        if ($Tagged) { $BasePyArgs.Add("--tagged") }
 
         # Path options
         if ($DestDir) {
-            $PyArgs.Add("--output")
-            $PyArgs.Add($DestDir)
+            $BasePyArgs.Add("--output")
+            $BasePyArgs.Add($DestDir)
         }
         if ($ArchiveFile) {
-            $PyArgs.Add("--archive")
-            $PyArgs.Add($ArchiveFile)
+            $BasePyArgs.Add("--archive")
+            $BasePyArgs.Add($ArchiveFile)
         }
 
         # Auth options
         if ($EffectiveCookies) {
-            $PyArgs.Add("--cookies")
-            $PyArgs.Add($EffectiveCookies)
+            $BasePyArgs.Add("--cookies")
+            $BasePyArgs.Add($EffectiveCookies)
         }
         elseif ($EffectiveBrowser) {
-            $PyArgs.Add("--browser-cookies")
-            $PyArgs.Add($EffectiveBrowser)
+            $BasePyArgs.Add("--browser-cookies")
+            $BasePyArgs.Add($EffectiveBrowser)
         }
         elseif ($IsAnonymous) {
-            $PyArgs.Add("--anonymous")
+            $BasePyArgs.Add("--anonymous")
         }
 
         # Behavior options
         $Invariant = [System.Globalization.CultureInfo]::InvariantCulture
-        if ($SmartUpdate) { $PyArgs.Add("--smart-update") }
+        if ($SmartUpdate) { $BasePyArgs.Add("--smart-update") }
         if ($AbortAfter -ge 0) {
-            $PyArgs.Add("--abort-after")
-            $PyArgs.Add($AbortAfter.ToString($Invariant))
+            $BasePyArgs.Add("--abort-after")
+            $BasePyArgs.Add($AbortAfter.ToString($Invariant))
         }
-        if ($MaxItems -gt 0) {
-            $PyArgs.Add("--max-items")
-            $PyArgs.Add($MaxItems.ToString($Invariant))
-        }
-        if ($DryRun) { $PyArgs.Add("--dry-run") }
-        if ($Metadata) { $PyArgs.Add("--metadata") }
-        if ($VerbosePreference -ne 'SilentlyContinue') { $PyArgs.Add("--verbose") }
+        if ($DryRun) { $BasePyArgs.Add("--dry-run") }
+        if ($Metadata) { $BasePyArgs.Add("--metadata") }
+        if ($VerbosePreference -ne 'SilentlyContinue') { $BasePyArgs.Add("--verbose") }
 
         if ($EmergencyMode) {
             if ($FastMode) {
                 Write-Warning "Both -EmergencyMode and -FastMode specified; -EmergencyMode takes precedence."
             }
-            $PyArgs.Add("--emergency-mode")
+            $BasePyArgs.Add("--emergency-mode")
         }
         elseif ($FastMode) {
-            $PyArgs.Add("--fast-mode")
+            $BasePyArgs.Add("--fast-mode")
         }
 
         if ($Delay -ne 3.0) {
-            $PyArgs.Add("--delay")
-            $PyArgs.Add($Delay.ToString($Invariant))
+            $BasePyArgs.Add("--delay")
+            $BasePyArgs.Add($Delay.ToString($Invariant))
         }
-
-        $TempJson = [System.IO.Path]::GetTempFileName()
-        $PyArgs.Add("--json-file")
-        $PyArgs.Add($TempJson)
 
         $ExitCode = 0
         $SummaryCategory = "OK"
         $TotalDownloaded = 0
         $TotalSkipped = 0
         $TotalSimulated = 0
-        $Accounts = @()
+        $AccountsList = [System.Collections.Generic.List[object]]::new()
 
-        try {
-            Write-Verbose "[Get-Instagram] Executing with $($AllTargets.Count) target(s)"
-            $global:LASTEXITCODE = 0
-            Invoke-DLPython -ArgumentList $PyArgs.ToArray() | Out-Host
+        # Run single batch when 1 target or DryRun; iterate targets with jitter when >1 live targets
+        $TargetChunks = if ($AllTargets.Count -gt 1 -and -not $DryRun) {
+            @($AllTargets | ForEach-Object { ,@($_) })
+        }
+        else {
+            @(,@($AllTargets.ToArray()))
+        }
 
-            $ExitCode = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+        $MinJitterCfg = Get-DLConfig -Key "InstagramAccountDelayMin"
+        $MaxJitterCfg = Get-DLConfig -Key "InstagramAccountDelayMax"
+        $MinJitter = if ($null -ne $MinJitterCfg) { [double]$MinJitterCfg } else { 15.0 }
+        $MaxJitter = if ($null -ne $MaxJitterCfg) { [double]$MaxJitterCfg } else { 45.0 }
 
-            $Summary = $null
-            if (Test-Path $TempJson) {
-                $RawJson = Get-Content -Path $TempJson -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
-                if (-not [string]::IsNullOrWhiteSpace($RawJson)) {
-                    try {
-                        $Summary = $RawJson | ConvertFrom-Json -ErrorAction Stop
+        for ($ChunkIdx = 0; $ChunkIdx -lt $TargetChunks.Count; $ChunkIdx++) {
+            $ChunkTargets = @($TargetChunks[$ChunkIdx])
+            $PyArgs = [System.Collections.Generic.List[string]]::new()
+            $PyArgs.Add("main.py")
+            foreach ($T in $ChunkTargets) {
+                $PyArgs.Add($T)
+            }
+            $PyArgs.AddRange($BasePyArgs.ToArray())
+
+            $ChunkMax = $EffectiveMaxItems
+            if ($EffectiveMaxItems -gt 0 -and $TargetChunks.Count -gt 1) {
+                $ChunkMax = [Math]::Max(0, $EffectiveMaxItems - $TotalDownloaded)
+                if ($ChunkMax -le 0) {
+                    $ExitCode = 3
+                    $SummaryCategory = "QUOTA_EXCEEDED"
+                    $global:LASTEXITCODE = 3
+                    break
+                }
+            }
+            if ($ChunkMax -gt 0) {
+                $PyArgs.Add("--max-items")
+                $PyArgs.Add($ChunkMax.ToString($Invariant))
+            }
+
+            $TempJson = [System.IO.Path]::GetTempFileName()
+            $PyArgs.Add("--json-file")
+            $PyArgs.Add($TempJson)
+
+            try {
+                Write-Verbose "[Get-Instagram] Executing with $($ChunkTargets.Count) target(s)"
+                $global:LASTEXITCODE = 0
+                Invoke-DLPython -ArgumentList $PyArgs.ToArray() | Out-Host
+
+                $RunExit = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }
+                $RunCategory = "OK"
+
+                $Summary = $null
+                if (Test-Path $TempJson) {
+                    $RawJson = Get-Content -Path $TempJson -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
+                    if (-not [string]::IsNullOrWhiteSpace($RawJson)) {
+                        try {
+                            $Summary = $RawJson | ConvertFrom-Json -ErrorAction Stop
+                        }
+                        catch {
+                            Write-Verbose "[Get-Instagram] Failed to parse JSON IPC output: $_"
+                        }
                     }
-                    catch {
-                        Write-Verbose "[Get-Instagram] Failed to parse JSON IPC output: $_"
+                }
+
+                if ($null -ne $Summary) {
+                    if ($null -ne $Summary.exit_code) {
+                        $RunExit = [int]$Summary.exit_code
+                        $global:LASTEXITCODE = $RunExit
                     }
+                    if ($Summary.error_category) {
+                        $RunCategory = [string]$Summary.error_category
+                    }
+                    if ($null -ne $Summary.accounts) {
+                        foreach ($AcctItem in @($Summary.accounts)) {
+                            $AccountsList.Add($AcctItem)
+                        }
+                    }
+                    if ($null -ne $Summary.totals) {
+                        if ($null -ne $Summary.totals.downloaded) { $TotalDownloaded += [int]$Summary.totals.downloaded }
+                        if ($null -ne $Summary.totals.skipped) { $TotalSkipped += [int]$Summary.totals.skipped }
+                        if ($null -ne $Summary.totals.simulated) { $TotalSimulated += [int]$Summary.totals.simulated }
+                    }
+                }
+                else {
+                    $RunCategory = switch ($RunExit) {
+                        3 { "RATE_LIMITED" }
+                        2 { "AUTH_REQUIRED" }
+                        0 { "OK" }
+                        default { "EXECUTION_ERROR" }
+                    }
+                }
+
+                $ExitCode = $RunExit
+                $SummaryCategory = $RunCategory
+            }
+            finally {
+                if ($TempJson -and (Test-Path $TempJson)) {
+                    Remove-Item -Path $TempJson -Force -ErrorAction SilentlyContinue
                 }
             }
 
-            if ($null -ne $Summary) {
-                if ($null -ne $Summary.exit_code) {
-                    $ExitCode = [int]$Summary.exit_code
-                    $global:LASTEXITCODE = $ExitCode
-                }
-                if ($Summary.error_category) {
-                    $SummaryCategory = [string]$Summary.error_category
-                }
-                if ($null -ne $Summary.accounts) {
-                    $Accounts = @($Summary.accounts)
-                }
-                if ($null -ne $Summary.totals) {
-                    if ($null -ne $Summary.totals.downloaded) { $TotalDownloaded = [int]$Summary.totals.downloaded }
-                    if ($null -ne $Summary.totals.skipped) { $TotalSkipped = [int]$Summary.totals.skipped }
-                    if ($null -ne $Summary.totals.simulated) { $TotalSimulated = [int]$Summary.totals.simulated }
-                }
+            if ($ExitCode -ne 0) {
+                break
             }
-            else {
-                $SummaryCategory = switch ($ExitCode) {
-                    3 { "RATE_LIMITED" }
-                    2 { "AUTH_REQUIRED" }
-                    0 { "OK" }
-                    default { "EXECUTION_ERROR" }
+
+            if ($ChunkIdx -lt ($TargetChunks.Count - 1) -and -not $DryRun) {
+                $JitterSec = if (Get-Command Get-IGJitterDelay -ErrorAction SilentlyContinue) {
+                    Get-IGJitterDelay -MinSeconds $MinJitter -MaxSeconds $MaxJitter
+                }
+                else {
+                    $MinJitter
+                }
+                if ($JitterSec -gt 0) {
+                    Start-Sleep -Milliseconds ([int][Math]::Round($JitterSec * 1000))
                 }
             }
         }
-        finally {
-            if ($TempJson -and (Test-Path $TempJson)) {
-                Remove-Item -Path $TempJson -Force -ErrorAction SilentlyContinue
-            }
+
+        $Accounts = @($AccountsList.ToArray())
+
+        # Record Daily Quota Usage (non-DryRun downloads)
+        if (-not $DryRun -and $TotalDownloaded -gt 0 -and (Get-Command Add-SafetyQuotaUsage -ErrorAction SilentlyContinue)) {
+            Add-SafetyQuotaUsage -Platform "Instagram" -SessionKey $SessionKey -Count $TotalDownloaded
         }
 
         # Record Safety Strike on HTTP 429 / Rate Limit (Exit Code 3)
-        if ($ExitCode -eq 3 -and (Get-Command New-SafetyStrike -ErrorAction SilentlyContinue)) {
-            New-SafetyStrike -Platform "Instagram" -Type "VelocityLimit" -Reason "Rate limited during Get-Instagram ($SummaryCategory)"
+        if ($ExitCode -eq 3 -and $SummaryCategory -ne "QUOTA_EXCEEDED" -and (Get-Command New-SafetyStrike -ErrorAction SilentlyContinue)) {
+            New-SafetyStrike -Platform "Instagram" -Type "VelocityLimit" -SessionKey $SessionKey -Reason "Rate limited during Get-Instagram ($SummaryCategory)"
         }
 
         if ($PassThru) {

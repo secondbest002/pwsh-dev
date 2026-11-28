@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "presets": {
+    "Archival-Full": {
+      "description": "Full-quality archival capture with metadata sidecars and no artificial item cap.",
+      "engines": {
+        "Instagram": {
+          "All": true,
+          "Metadata": true,
+          "SmartUpdate": false,
+          "MaxItems": 0,
+          "DryRun": false
+        },
+        "MissAV": {
+          "Resolution": "best",
+          "Metadata": true,
+          "Info": false
+        },
+        "LeakGallery": {
+          "Type": "All",
+          "Sort": "MostRecent",
+          "Metadata": true,
+          "Info": false
+        }
+      }
+    },
+    "Stealth-Safe": {
+      "description": "Conservative rate-limited pacing and low concurrency for long or sensitive sessions.",
+      "engines": {
+        "Instagram": {
+          "Delay": 8.0,
+          "FastMode": false,
+          "SmartUpdate": true,
+          "MaxItems": 50
+        },
+        "MissAV": {
+          "Threads": 4
+        },
+        "LeakGallery": {
+          "Threads": 2,
+          "MaxPages": 3
+        }
+      }
+    },
+    "Quick-Sync": {
+      "description": "Fast incremental refresh stopping early when previously archived items are reached.",
+      "engines": {
+        "Instagram": {
+          "SmartUpdate": true,
+          "AbortAfter": 5,
+          "MaxItems": 30
+        },
+        "MissAV": {
+          "Resolution": "best",
+          "Force": false
+        },
+        "LeakGallery": {
+          "Sort": "MostRecent",
+          "MaxPages": 2,
+          "Force": false
+        }
+      }
+    },
+    "Mobile-Compact": {
+      "description": "Storage-conscious preset limiting video resolution, page depth, and sidecar files.",
+      "engines": {
+        "Instagram": {
+          "SmartUpdate": true,
+          "MaxItems": 40,
+          "Metadata": false
+        },
+        "MissAV": {
+          "Resolution": "720p",
+          "Threads": 8,
+          "Metadata": false
+        },
+        "LeakGallery": {
+          "MaxPages": 3,
+          "Threads": 4,
+          "Metadata": false
+        }
+      }
+    },
+    "Dry-Audit": {
+      "description": "Non-destructive pre-flight audit and metadata inspection without downloading media.",
+      "engines": {
+        "Instagram": {
+          "DryRun": true,
+          "Metadata": true
+        },
+        "MissAV": {
+          "Info": true
+        },
+        "LeakGallery": {
+          "Info": true
+        }
+      }
+    }
+  }
+}

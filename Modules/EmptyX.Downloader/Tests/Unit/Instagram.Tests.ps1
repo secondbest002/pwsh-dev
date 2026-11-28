@@ -475,3 +475,271 @@ Describe "IGHarvest :: -SkipDownloaded & Get-IGFollowings Auth Bridge (F-05, F-0
         }
     }
 }
+
+Describe "Get-Instagram :: Blueprint 01 Quota Guard, Cookie Gate & Jitter" {
+    It "Aborts pre-flight with ExitCode 3 and QUOTA_EXCEEDED when session daily quota is exhausted" {
+        InModuleScope "EmptyX.Downloader" {
+            $CookieFile = Join-Path $TestDrive "quota_exhausted_cookies.txt"
+            @(
+                "# Netscape HTTP Cookie File",
+                ".instagram.com`tTRUE`t/`tTRUE`t1999999999`tsessionid`ttok",
+                ".instagram.com`tTRUE`t/`tTRUE`t1999999999`tds_user_id`t123456789"
+            ) | Set-Content -Path $CookieFile -Encoding UTF8
+
+            $Cfg = @{
+                InstagramPath             = Join-Path $TestDrive "IG"
+                InstagramArchivePath      = Join-Path $TestDrive "IG\.archive\archive.sqlite"
+                InstagramCookiePath       = $CookieFile
+                InstagramBrowser          = $null
+                InstagramDailyItemLimit   = 500
+                InstagramSessionItemLimit = 200
+                InstagramMinCookieHours   = 48
+                InstagramAccountDelayMin  = 15.0
+                InstagramAccountDelayMax  = 45.0
+                RequestDelay              = 3
+            }
+            Mock Get-DLConfig { param($Key) if ($Key) { return $Cfg[$Key] } return $Cfg }
+            Mock Get-SafetyStatus { return @{ IsBlocked = $false; Status = "Clean" } }
+            Mock Get-SafetyQuota {
+                return @{
+                    Date        = "2026-11-27"
+                    Downloaded  = 500
+                    Limit       = 500
+                    Remaining   = 0
+                    IsExhausted = $true
+                    ResetAtUtc  = "2026-11-28T00:00:00Z"
+                }
+            }
+            Mock Invoke-DLPython { throw "Invoke-DLPython must not execute when daily quota is exhausted" }
+            Mock Write-Warning {}
+
+            $Result = Get-Instagram -Target "nasa" -PassThru
+            $Result.Success | Should -BeFalse
+            $Result.ExitCode | Should -Be 3
+            $Result.ErrorCategory | Should -Be "QUOTA_EXCEEDED"
+        }
+    }
+
+    It "Caps --max-items to min(InstagramSessionItemLimit, Quota.Remaining) and bypasses with -Force" {
+        InModuleScope "EmptyX.Downloader" {
+            $CookieFile = Join-Path $TestDrive "quota_cap_cookies.txt"
+            @(
+                "# Netscape HTTP Cookie File",
+                ".instagram.com`tTRUE`t/`tTRUE`t1999999999`tsessionid`ttok",
+                ".instagram.com`tTRUE`t/`tTRUE`t1999999999`tds_user_id`t123456789"
+            ) | Set-Content -Path $CookieFile -Encoding UTF8
+
+            $Cfg = @{
+                InstagramPath             = Join-Path $TestDrive "IG"
+                InstagramArchivePath      = Join-Path $TestDrive "IG\.archive\archive.sqlite"
+                InstagramCookiePath       = $CookieFile
+                InstagramBrowser          = $null
+                InstagramDailyItemLimit   = 500
+                InstagramSessionItemLimit = 200
+                InstagramMinCookieHours   = 48
+                InstagramAccountDelayMin  = 15.0
+                InstagramAccountDelayMax  = 45.0
+                RequestDelay              = 3
+            }
+            $script:CapturedArgs = $null
+            Mock Get-DLConfig { param($Key) if ($Key) { return $Cfg[$Key] } return $Cfg }
+            Mock Get-SafetyStatus { return @{ IsBlocked = $false; Status = "Clean" } }
+            Mock Get-SafetyQuota {
+                return @{
+                    Date        = "2026-11-27"
+                    Downloaded  = 480
+                    Limit       = 500
+                    Remaining   = 20
+                    IsExhausted = $false
+                    ResetAtUtc  = "2026-11-28T00:00:00Z"
+                }
+            }
+            Mock Add-SafetyQuotaUsage {} -Verifiable
+            Mock Invoke-DLPython {
+                param([string[]]$ArgumentList)
+                $script:CapturedArgs = @($ArgumentList)
+                $JsonIdx = [Array]::IndexOf($ArgumentList, "--json-file")
+                if ($JsonIdx -ge 0) {
+                    $JsonPath = $ArgumentList[$JsonIdx + 1]
+                    @{
+                        exit_code      = 0
+                        error_category = "OK"
+                        accounts       = @()
+                        totals         = @{ downloaded = 20; skipped = 0; simulated = 0 }
+                    } | ConvertTo-Json -Depth 5 | Set-Content -Path $JsonPath -Encoding UTF8
+                }
+                $global:LASTEXITCODE = 0
+            }
+            Mock Write-Warning {}
+
+            $Res = Get-Instagram -Target "nasa" -PassThru
+            $Res.Success | Should -BeTrue
+            $MaxIdx = [Array]::IndexOf($script:CapturedArgs, "--max-items")
+            $MaxIdx | Should -BeGreaterOrEqual 0
+            $script:CapturedArgs[$MaxIdx + 1] | Should -Be "20"
+            Should -Invoke Add-SafetyQuotaUsage -Times 1 -ParameterFilter {
+                $Platform -eq "Instagram" -and $SessionKey -eq "uid:123456789" -and $Count -eq 20
+            }
+
+            # With -Force, no automatic --max-items cap is injected
+            $script:CapturedArgs = $null
+            $null = Get-Instagram -Target "nasa" -Force -PassThru
+            ([Array]::IndexOf($script:CapturedArgs, "--max-items")) | Should -Be -1
+        }
+    }
+
+    It "Blocks multi-target batch run pre-flight with ExitCode 2 when cookie expires below InstagramMinCookieHours" {
+        InModuleScope "EmptyX.Downloader" {
+            $CookieFile = Join-Path $TestDrive "stale_batch_cookies.txt"
+            @(
+                "# Netscape HTTP Cookie File",
+                ".instagram.com`tTRUE`t/`tTRUE`t1999999999`tsessionid`ttok",
+                ".instagram.com`tTRUE`t/`tTRUE`t1999999999`tds_user_id`t123456789"
+            ) | Set-Content -Path $CookieFile -Encoding UTF8
+
+            $Cfg = @{
+                InstagramPath             = Join-Path $TestDrive "IG"
+                InstagramArchivePath      = Join-Path $TestDrive "IG\.archive\archive.sqlite"
+                InstagramCookiePath       = $CookieFile
+                InstagramBrowser          = $null
+                InstagramDailyItemLimit   = 500
+                InstagramSessionItemLimit = 200
+                InstagramMinCookieHours   = 48
+                InstagramAccountDelayMin  = 15.0
+                InstagramAccountDelayMax  = 45.0
+                RequestDelay              = 3
+            }
+            Mock Get-DLConfig { param($Key) if ($Key) { return $Cfg[$Key] } return $Cfg }
+            Mock Get-SafetyStatus { return @{ IsBlocked = $false; Status = "Clean" } }
+            Mock Get-SafetyQuota {
+                return @{
+                    Date        = "2026-11-27"
+                    Downloaded  = 0
+                    Limit       = 500
+                    Remaining   = 500
+                    IsExhausted = $false
+                    ResetAtUtc  = "2026-11-28T00:00:00Z"
+                }
+            }
+            Mock Invoke-DLPython {
+                param([string[]]$ArgumentList)
+                if ($ArgumentList -contains "core.auth_check") {
+                    $global:LASTEXITCODE = 0
+                    return (@{
+                        is_valid                = $false
+                        session_key             = "uid:123456789"
+                        cookie_expires_in_hours = 18.5
+                        errors                  = @("Instagram 'sessionid' expires in 18.5h (minimum required: 48h).")
+                    } | ConvertTo-Json -Depth 4 -Compress)
+                }
+                throw "main.py must not run when batch cookie freshness gate fails"
+            }
+            Mock Write-Error {}
+
+            $Res = Get-Instagram -Target @("nasa", "spacex") -PassThru
+            $Res.Success | Should -BeFalse
+            $Res.ExitCode | Should -Be 2
+            $Res.ErrorCategory | Should -Be "AUTH_REQUIRED"
+        }
+    }
+
+    Context "Blueprint 05 Phase 3: -Preset Integration & CLI Precedence" {
+        It "Get-Instagram -Preset Dry-Audit applies DryRun and Metadata while respecting explicit CLI overrides" {
+            $script:CapturedPyArgs = $null
+            $Cfg = @{
+                InstagramPath             = Join-Path $TestDrive "IG"
+                InstagramArchivePath      = Join-Path $TestDrive "IG\.archive\archive.sqlite"
+                InstagramCookiePath       = $null
+                InstagramBrowser          = $null
+                InstagramDailyItemLimit   = 500
+                InstagramSessionItemLimit = 200
+                InstagramMinCookieHours   = 0
+                RequestDelay              = 3
+            }
+            Mock Get-DLConfig -ModuleName EmptyX.Downloader { param($Key) if ($Key) { return $Cfg[$Key] } return $Cfg }
+            Mock Get-SafetyStatus -ModuleName EmptyX.Downloader { return @{ IsBlocked = $false; Status = "Clean" } }
+            Mock Get-SafetyQuota -ModuleName EmptyX.Downloader {
+                return @{
+                    Date        = "2026-11-28"
+                    Downloaded  = 0
+                    Limit       = 500
+                    Remaining   = 500
+                    IsExhausted = $false
+                    ResetAtUtc  = "2026-11-29T00:00:00Z"
+                }
+            }
+            Mock Invoke-DLPython -ModuleName EmptyX.Downloader {
+                param([string[]]$ArgumentList)
+                $script:CapturedPyArgs = $ArgumentList
+                $Idx = [Array]::IndexOf($ArgumentList, "--json-file")
+                if ($Idx -ge 0 -and ($Idx + 1) -lt $ArgumentList.Count) {
+                    '{"downloaded":0,"skipped":0,"simulated":1}' | Set-Content -Path $ArgumentList[$Idx + 1] -Encoding UTF8
+                }
+                $global:LASTEXITCODE = 0
+            }
+
+            $Res = Get-Instagram -Target "nasa" -Preset "Dry-Audit" -PassThru
+            $Res.Success | Should -BeTrue
+            ($script:CapturedPyArgs -contains "--dry-run") | Should -BeTrue
+            ($script:CapturedPyArgs -contains "--metadata") | Should -BeTrue
+
+            # Explicit CLI override (-MaxItems 7) overrides Quick-Sync MaxItems=30
+            $script:CapturedPyArgs = $null
+            $Res2 = Get-Instagram -Target "nasa" -Preset "Quick-Sync" -MaxItems 7 -DryRun -PassThru
+            $Res2.Success | Should -BeTrue
+            $MaxIdx = [Array]::IndexOf($script:CapturedPyArgs, "--max-items")
+            $MaxIdx | Should -BeGreaterOrEqual 0
+            $script:CapturedPyArgs[$MaxIdx + 1] | Should -Be "7"
+        }
+
+        It "Get-MissAV -Preset Mobile-Compact applies Resolution=720p, Threads=8, Metadata=false and respects CLI override" {
+            $script:CapturedMissAV = $null
+            Mock Invoke-MissAVDownload -ModuleName EmptyX.Downloader {
+                param($Target, $Output, $Resolution, $Threads, [switch]$Metadata, [switch]$Info, [switch]$Force)
+                $script:CapturedMissAV = @{
+                    Target     = $Target
+                    Resolution = $Resolution
+                    Threads    = $Threads
+                    Metadata   = [bool]$Metadata
+                }
+                return [PSCustomObject]@{ Target = $Target; Status = "Success" }
+            }
+
+            $Res = Get-MissAV -Target "ssis-123" -Preset "Mobile-Compact" -Output (Join-Path $TestDrive "MissAV") -PassThru
+            $Res.Count | Should -Be 1
+            $script:CapturedMissAV["Resolution"] | Should -Be "720p"
+            $script:CapturedMissAV["Threads"] | Should -Be 8
+            $script:CapturedMissAV["Metadata"] | Should -BeFalse
+
+            # CLI override (-Resolution 1080p) must win over Mobile-Compact (720p)
+            $script:CapturedMissAV = $null
+            $null = Get-MissAV -Target "ssis-123" -Preset "Mobile-Compact" -Resolution "1080p" -Output (Join-Path $TestDrive "MissAV") -PassThru
+            $script:CapturedMissAV["Resolution"] | Should -Be "1080p"
+        }
+
+        It "Get-LeakGallery -Preset Quick-Sync applies Sort=MostRecent, MaxPages=2, Force=false and respects CLI override" {
+            $script:CapturedLG = $null
+            Mock Invoke-LeakGalleryDownload -ModuleName EmptyX.Downloader {
+                param($Target, $Output, $Type, $Sort, $MaxPages, $Threads, [switch]$Metadata, [switch]$Info, [switch]$Force)
+                $script:CapturedLG = @{
+                    Target   = $Target
+                    Sort     = $Sort
+                    MaxPages = $MaxPages
+                    Force    = [bool]$Force
+                }
+                return [PSCustomObject]@{ Target = $Target; Status = "Success" }
+            }
+
+            $Res = Get-LeakGallery -Target "creator1" -Preset "Quick-Sync" -Output (Join-Path $TestDrive "LG") -PassThru
+            $Res.Count | Should -Be 1
+            $script:CapturedLG["Sort"] | Should -Be "MostRecent"
+            $script:CapturedLG["MaxPages"] | Should -Be 2
+            $script:CapturedLG["Force"] | Should -BeFalse
+
+            # CLI override (-MaxPages 9) must win over Quick-Sync (2)
+            $script:CapturedLG = $null
+            $null = Get-LeakGallery -Target "creator1" -Preset "Quick-Sync" -MaxPages 9 -Output (Join-Path $TestDrive "LG") -PassThru
+            $script:CapturedLG["MaxPages"] | Should -Be 9
+        }
+    }
+}
