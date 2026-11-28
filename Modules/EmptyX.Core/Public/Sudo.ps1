@@ -38,20 +38,28 @@ function Invoke-Elevated {
         $Command -join ' '
     }
     
+    # Encode command as UTF-16LE Base64 to eliminate quoting and flag injection
+    $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($CommandString))
+
     # Prefer gsudo if available (better integration)
     if (Get-Command gsudo -ErrorAction SilentlyContinue) {
         Write-EXLog -Message "Executing elevated via gsudo: $CommandString" -Level Info -Source "sudo"
-        gsudo pwsh -Command $CommandString
+        $gsudoArgs = @('pwsh')
+        if ($NoExit) {
+            $gsudoArgs += '-NoExit'
+        }
+        $gsudoArgs += @('-EncodedCommand', $encoded)
+        & gsudo @gsudoArgs
     }
     else {
         # Native elevation via UAC
         Write-EXLog -Message "Executing elevated via UAC: $CommandString" -Level Info -Source "sudo"
-        
-        $Arguments = @("-Command", $CommandString)
+
+        $Arguments = @('-EncodedCommand', $encoded)
         if ($NoExit) {
-            $Arguments = @("-NoExit") + $Arguments
+            $Arguments = @('-NoExit') + $Arguments
         }
-        
+
         Start-Process pwsh -Verb RunAs -ArgumentList $Arguments
     }
 }

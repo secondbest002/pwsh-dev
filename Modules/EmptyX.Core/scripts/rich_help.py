@@ -39,15 +39,19 @@ if sys.platform == "win32":
     if hasattr(sys.stderr, "reconfigure"):
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-from rich.console import Console
-from rich.panel import Panel
-from rich.table import Table
-from rich.text import Text
-from rich.syntax import Syntax
-from rich.markdown import Markdown
-from rich.columns import Columns
-from rich.rule import Rule
-from rich.theme import Theme
+try:
+    from rich.console import Console
+    from rich.panel import Panel
+    from rich.table import Table
+    from rich.text import Text
+    from rich.syntax import Syntax
+    from rich.markdown import Markdown
+    from rich.columns import Columns
+    from rich.rule import Rule
+    from rich.theme import Theme
+except ImportError as exc:
+    print(f"Error: 'rich' library is required for rich_help.py ({exc}). Install via 'pip install rich'.", file=sys.stderr)
+    sys.exit(1)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -76,10 +80,10 @@ class HelpRenderer:
     def __init__(self, data: dict, console: Console):
         self.data = data
         self.console = console
-        self.name = data.get("Name", "Unknown")
-        self.synopsis = data.get("Synopsis", "").strip()
-        self.syntax_str = data.get("SyntaxStr", "").strip()
-        self.description = data.get("DescriptionText", "").strip()
+        self.name = (data.get("Name") or "Unknown")
+        self.synopsis = (data.get("Synopsis") or "").strip()
+        self.syntax_str = (data.get("SyntaxStr") or "").strip()
+        self.description = (data.get("DescriptionText") or "").strip()
         
         # Ensure collections are always lists (PS ConvertTo-Json collapses single items)
         params = data.get("ParametersList") or []
@@ -88,7 +92,7 @@ class HelpRenderer:
         examples = data.get("ExamplesList") or []
         self.examples = examples if isinstance(examples, list) else [examples]
         
-        self.related_links = data.get("RelatedLinksText", "").strip()
+        self.related_links = (data.get("RelatedLinksText") or "").strip()
 
     # ─────────────────────────────────────────────────────────────────────
     # Header: Command Name + Synopsis
@@ -223,11 +227,11 @@ class HelpRenderer:
         table.add_column("Description", ratio=3)
 
         for param in self.parameters:
-            name = param.get("name", "—")
+            name = param.get("name") or "—"
             ptype = param.get("type") or "—"
-            position = param.get("position", "Named")
-            required = param.get("required", "false")
-            desc_raw = param.get("description", "")
+            position = param.get("position") or "Named"
+            required = str(param.get("required") or "false")
+            desc_raw = param.get("description") or ""
 
             # Truncate long descriptions for the table view
             desc_clean = desc_raw.replace("\\r\\n", " ").replace("\r\n", " ").strip()
@@ -261,13 +265,13 @@ class HelpRenderer:
         self.console.print()
 
         for param in self.parameters:
-            name = param.get("name", "—")
+            name = param.get("name") or "—"
             ptype = param.get("type") or "—"
-            position = param.get("position", "Named")
-            required = param.get("required", "false")
-            aliases = param.get("aliases", "none")
+            position = param.get("position") or "Named"
+            required = str(param.get("required") or "false")
+            aliases = param.get("aliases") or "none"
             default_val = param.get("defaultValue") or "None"
-            desc_raw = param.get("description", "").replace("\\r\\n", "\n").replace("\r\n", "\n").strip()
+            desc_raw = (param.get("description") or "").replace("\\r\\n", "\n").replace("\r\n", "\n").strip()
 
             # Build the metadata line
             req_label = "[bold red]Required[/]" if required.lower() == "true" else "[dim green]Optional[/]"
@@ -317,7 +321,7 @@ class HelpRenderer:
         self.console.print()
 
         for i, example in enumerate(self.examples, 1):
-            title = example.get("title", "").strip()
+            title = (example.get("title") or "").strip()
             # Clean up the dashed title format from Get-Help
             title = re.sub(r"^-+\s*", "", title)
             title = re.sub(r"\s*-+$", "", title)
@@ -326,9 +330,9 @@ class HelpRenderer:
             # Use remaining custom title or empty string
             display_title = f"  [bright_white]{title}[/]" if title else ""
 
-            code = example.get("code", "").strip()
-            remarks = example.get("remarks", "").strip()
-            introduction = example.get("introduction", "").strip()
+            code = (example.get("code") or "").strip()
+            remarks = (example.get("remarks") or "").strip()
+            introduction = (example.get("introduction") or "").strip()
 
             # Build example content
             parts = []
@@ -440,7 +444,7 @@ def main():
     # Read JSON: prefer --file, fallback to stdin
     try:
         if args.file:
-            with open(args.file, "r", encoding="utf-8") as fh:
+            with open(args.file, "r", encoding="utf-8-sig") as fh:
                 raw = fh.read()
         else:
             raw = sys.stdin.read()

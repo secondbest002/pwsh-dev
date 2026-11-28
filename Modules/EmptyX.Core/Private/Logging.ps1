@@ -1,4 +1,4 @@
-# ╔══════════════════════════════════════════════════════════════════════════════╗
+﻿# ╔══════════════════════════════════════════════════════════════════════════════╗
 # ║  Write-EXLog :: Centralized Logging Primitive                                ║
 # ╚══════════════════════════════════════════════════════════════════════════════╝
 
@@ -128,42 +128,63 @@ function Set-EXLogFile {
         [switch]$Rotate
     )
 
-    # Ensure directory exists
-    $Dir = Split-Path $Path -Parent
-    if (-not (Test-Path $Dir)) {
-        New-Item -ItemType Directory -Path $Dir -Force | Out-Null
+    $fallbackRoot = if (Get-Command Get-EXDataRoot -ErrorAction SilentlyContinue) {
+        Get-EXDataRoot
+    }
+    else {
+        Join-Path $HOME '.config\emptyx'
+    }
+    $fallbackPath = Join-Path $fallbackRoot 'logs\emptyx.log'
+
+    $candidates = @($Path)
+    if ($Path -ne $fallbackPath) {
+        $candidates += $fallbackPath
     }
 
-    # Rotation check (5MB max)
-    if ($Rotate -and (Test-Path $Path)) {
-        $FileInfo = Get-Item $Path
-        if ($FileInfo.Length -gt 5MB) {
-            $RotatedName = "$Path.$(Get-Date -Format 'yyyyMMdd-HHmmss').bak"
-            Move-Item -Path $Path -Destination $RotatedName -Force
-            if (Get-Command Write-SereneLog -ErrorAction SilentlyContinue) {
-                Write-SereneLog -Message "Log rotated to: $RotatedName" -Icon "Sync" -Style "Muted"
+    $initializedPath = $null
+    $lastError = $null
+
+    foreach ($candidate in $candidates) {
+        try {
+            $Dir = Split-Path $candidate -Parent
+            if ($Dir -and -not (Test-Path -LiteralPath $Dir)) {
+                New-Item -ItemType Directory -Path $Dir -Force -ErrorAction Stop | Out-Null
             }
-            else {
-                Write-Verbose "Log rotated to: $RotatedName"
+
+            # Rotation check (5MB max)
+            if ($Rotate -and (Test-Path -LiteralPath $candidate)) {
+                $FileInfo = Get-Item -LiteralPath $candidate -ErrorAction Stop
+                if ($FileInfo.Length -gt 5MB) {
+                    $RotatedName = "$candidate.$(Get-Date -Format 'yyyyMMdd-HHmmss').bak"
+                    Move-Item -LiteralPath $candidate -Destination $RotatedName -Force -ErrorAction Stop
+                    if (Get-Command Write-SereneLog -ErrorAction SilentlyContinue) {
+                        Write-SereneLog -Message "Log rotated to: $RotatedName" -Icon "Sync" -Style "Muted"
+                    }
+                    else {
+                        Write-Verbose "Log rotated to: $RotatedName"
+                    }
+                }
             }
+
+            if (-not (Test-Path -LiteralPath $candidate)) {
+                New-Item -ItemType File -Path $candidate -Force -ErrorAction Stop | Out-Null
+            }
+
+            $initializedPath = $candidate
+            break
+        }
+        catch {
+            $lastError = $_
+            Write-Verbose "Unable to initialize log file '$candidate': $_"
         }
     }
 
-    # Set script-scope variable
-    $Script:EXLogFile = $Path
-
-    # Create file if missing
-    if (-not (Test-Path $Path)) {
-        New-Item -ItemType File -Path $Path -Force | Out-Null
+    $Script:EXLogFile = $initializedPath
+    if ($initializedPath) {
+        Write-Verbose "Log file set: $initializedPath"
     }
-
-    if (Get-Command Write-SereneLog -ErrorAction SilentlyContinue) {
-        # Only log success if explicit verbose or if needed? Actually keep it silent or debug unless verbose.
-        # But if user runs it manually, they might want feedback. Default is silent for Serene.
-        Write-Verbose "Log file set: $Path"
-    }
-    else {
-        Write-Verbose "Log file set: $Path"
+    elseif ($lastError) {
+        Write-Verbose "File logging disabled: $lastError"
     }
 }
 

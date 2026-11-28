@@ -41,6 +41,7 @@ function Set-EmptyXConfig {
                 $Store[$Module] = @{}
             }
             $Store[$Module][$Key] = $Value
+            Save-SecretStore -Secrets $Store
             Write-SereneLog -Message "Secret stored securely for [$Module]: $Key" -Style "Success"
         }
         else {

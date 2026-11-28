@@ -97,26 +97,27 @@ function Format-EXError {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true, Position = 0)]
-        [PSCustomObject]$Error,
+        [Alias('Error')]
+        [PSCustomObject]$ErrorObject,
 
         [Parameter()]
         [switch]$Detailed
     )
 
-    if (-not (Test-EXError $Error)) {
+    if (-not (Test-EXError $ErrorObject)) {
         Write-Warning "Object is not an EmptyX.Error"
         return
     }
 
     
     if (Get-Command "Invoke-EXVS" -ErrorAction SilentlyContinue) {
-        $Title = "❌ ERROR: $($Error.Code)"
-        $Content = $Error.Message
+        $Title = "❌ ERROR: $($ErrorObject.Code)"
+        $Content = $ErrorObject.Message
         
         if ($Detailed) {
-            $Content += "`n`n[dim]Source:[/] $($Error.Source)`n[dim]Time:[/] $($Error.Timestamp)"
-            if ($Error.InnerException) {
-                $Content += "`n[dim]Inner:[/] $($Error.InnerException.Message)"
+            $Content += "`n`n[dim]Source:[/] $($ErrorObject.Source)`n[dim]Time:[/] $($ErrorObject.Timestamp)"
+            if ($ErrorObject.InnerException) {
+                $Content += "`n[dim]Inner:[/] $($ErrorObject.InnerException.Message)"
             }
         }
         
@@ -130,22 +131,22 @@ function Format-EXError {
         # Fallback to ASCII box
         $Output = @"
 ╭─────────────────────────────────────────────────────────────╮
-│ ❌ ERROR: $($Error.Code.PadRight(45))│
+│ ❌ ERROR: $($ErrorObject.Code.PadRight(45))│
 ├─────────────────────────────────────────────────────────────┤
-│ $($Error.Message.PadRight(59))│
+│ $($ErrorObject.Message.PadRight(59))│
 "@
 
         if ($Detailed) {
             $Output += @"
 
 ├─────────────────────────────────────────────────────────────┤
-│ Source: $($Error.Source.PadRight(51))│
-│ Time:   $($Error.Timestamp.PadRight(51))│
+│ Source: $($ErrorObject.Source.PadRight(51))│
+│ Time:   $($ErrorObject.Timestamp.PadRight(51))│
 "@
-            if ($Error.InnerException) {
+            if ($ErrorObject.InnerException) {
                 $Output += @"
 
-│ Inner:  $($Error.InnerException.Message.Substring(0, [Math]::Min(51, $Error.InnerException.Message.Length)).PadRight(51))│
+│ Inner:  $($ErrorObject.InnerException.Message.Substring(0, [Math]::Min(51, $ErrorObject.InnerException.Message.Length)).PadRight(51))│
 "@
             }
         }

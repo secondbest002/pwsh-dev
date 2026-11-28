@@ -159,7 +159,6 @@ if (Get-Command Publish-EXEvent -ErrorAction SilentlyContinue) {
 # ─────────────────────────────────────────────────────────────────────────────
 Export-ModuleMember -Function @(
     # === BOOTSTRAP ===
-    'Initialize-EXModules',
     'Initialize-EXCore',
     'Get-EXLoadedModules',
     'Test-EXCoreInitialized',
@@ -177,6 +176,7 @@ Export-ModuleMember -Function @(
     'Get-EXLogFile',
     
     # === CONFIGURATION ===
+    'Get-EXDataRoot',
     'Get-EXConfig',
     'Set-EXConfig',
     'Get-EXConfigPath',

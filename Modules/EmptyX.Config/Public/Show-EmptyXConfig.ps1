@@ -66,92 +66,66 @@ function Show-EmptyXConfig {
         # Let's use a Temp File for the Output JSON to ensure separation.
         
         $TempOut = [System.IO.Path]::GetTempFileName()
-        
+
         try {
-            # Pass input via Pipe, but how to handle TUI output?
-            # If we run `Get-Content ... | python ...`, python's stdout is piped. TUI breaks.
-            #
-            # The standard way to run a TUI from a script wrapper is to NOT pipe stdout.
-            # But we need data back.
-            #
-            # Strategy:
-            # 1. Write Input JSON to TempFile A.
-            # 2. Launch Python with `input_file` and `output_file` args (or hardcoded logic).
-            # 3. Python reads A, runs TUI (drawing to Console directly), writes Result to B.
-            
-            $TempIn = [System.IO.Path]::GetTempFileName()
-            $JsonInput | Set-Content $TempIn -Encoding UTF8
-            
-            # Python is invoked AFTER this try block using pipe-based input
-            # (see `cat $TempIn | python` below) to avoid shell redirection issues.
-        }
-        catch {
-            Write-Error "Failed to prepare TUI: $_"
-            return
-        }
-        
-        # We need to Modify ConfigTUI.py slightly to handle file-based I/O for the result
-        # because capturing mixed TUI/Data stdout is messy.
-        
-        # Environment Variable approach
-        $Env:EXVS_CONFIG_OUTPUT = $TempOut
-        
-        # Invoke via Start-Process to ensure it owns the console?
-        # Or just `& python` but without capturing output.
-        # `& python script.py < input` should work if script reads stdin and writes to console.
-        
-        # But wait, `reading stdin` consumes the `stdin` stream.
-        # Does `msvcrt.getch` read from `stdin` or `conio`? `msvcrt` reads from Console Input directly.
-        # So piping JSON into stdin is Safe!
-        
-        cat $TempIn | python "$ScriptPath"
-        
-        # Now check if output file exists and has content
-        if (Test-Path $Env:EXVS_CONFIG_OUTPUT) {
-            $RawResult = Get-Content $Env:EXVS_CONFIG_OUTPUT -Raw
-            if ($RawResult) {
-                try {
-                    $ResultData = $RawResult | ConvertFrom-Json
-                    
-                    # 4. Save Logic
-                    # We have the new state. We must update the stores.
-                    
-                    # Reconstruct separate stores
-                    $NewConfig = @{}
-                    $NewSecrets = @{}
-                    
-                    if ($ResultData.Modules) {
-                        foreach ($ModName in $ResultData.Modules.PSObject.Properties.Name) {
-                            $ModData = $ResultData.Modules.$ModName
-                            
-                            # Extract Config
-                            if ($ModData.Config) {
-                                $NewConfig[$ModName] = $ModData.Config
-                            }
-                            
-                            # Extract Secrets
-                            if ($ModData.Secrets) {
-                                $NewSecrets[$ModName] = $ModData.Secrets
+            $Env:EXVS_CONFIG_OUTPUT = $TempOut
+
+            # Pipe JSON directly via stdin to avoid writing plaintext secrets to %TEMP%
+            $JsonInput | & python "$ScriptPath"
+
+            if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $TempOut)) {
+                $RawResult = Get-Content -LiteralPath $TempOut -Raw
+                if ($RawResult) {
+                    try {
+                        $ResultData = $RawResult | ConvertFrom-Json -AsHashtable
+
+                        # 4. Save Logic
+                        $NewConfig = @{}
+                        $NewSecrets = @{}
+
+                        if ($ResultData -is [hashtable] -and $ResultData.ContainsKey('Modules') -and $ResultData['Modules'] -is [hashtable]) {
+                            foreach ($ModName in $ResultData['Modules'].Keys) {
+                                $ModData = $ResultData['Modules'][$ModName]
+                                if ($ModData -is [hashtable]) {
+                                    if ($ModData.ContainsKey('Config') -and $ModData['Config'] -is [hashtable]) {
+                                        $NewConfig[$ModName] = @{}
+                                        foreach ($K in $ModData['Config'].Keys) {
+                                            $NewConfig[$ModName][$K] = $ModData['Config'][$K]
+                                        }
+                                    }
+                                    if ($ModData.ContainsKey('Secrets') -and $ModData['Secrets'] -is [hashtable]) {
+                                        $NewSecrets[$ModName] = @{}
+                                        foreach ($K in $ModData['Secrets'].Keys) {
+                                            $NewSecrets[$ModName][$K] = $ModData['Secrets'][$K]
+                                        }
+                                    }
+                                }
                             }
                         }
+
+                        Save-ConfigStore -Config $NewConfig
+                        Save-SecretStore -Secrets $NewSecrets
+
+                        Write-Host "`nConfiguration updated successfully." -ForegroundColor Green
                     }
-                    
-                    # Save
-                    Save-ConfigStore -Config $NewConfig
-                    Save-SecretStore -Secrets $NewSecrets
-                    
-                    Write-Host "`nConfiguration updated successfully." -ForegroundColor Green
-                }
-                catch {
-                    Write-Warning "Failed to parse result from TUI. Changes not saved."
-                    Write-Error $_
+                    catch {
+                        Write-Warning "Failed to parse result from TUI. Changes not saved."
+                        Write-Error $_
+                    }
                 }
             }
         }
-        
-        # Cleanup
-        Remove-Item $TempIn -ErrorAction SilentlyContinue
-        Remove-Item $TempOut -ErrorAction SilentlyContinue
-        $Env:EXVS_CONFIG_OUTPUT = $null
+        finally {
+            if ($TempOut -and (Test-Path -LiteralPath $TempOut)) {
+                try {
+                    Set-Content -LiteralPath $TempOut -Value '' -NoNewline -ErrorAction SilentlyContinue
+                }
+                catch {
+                    Write-Verbose "Failed to scrub temp output file: $_"
+                }
+                Remove-Item -LiteralPath $TempOut -Force -ErrorAction SilentlyContinue
+            }
+            Remove-Item -Path Env:EXVS_CONFIG_OUTPUT -ErrorAction SilentlyContinue
+        }
     }
 }

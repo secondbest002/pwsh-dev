@@ -1,3 +1,4 @@
+import argparse
 import sys
 import json
 import msvcrt
@@ -20,10 +21,10 @@ except ImportError:
     sys.exit(1)
 
 # =============================================================================
-# CONSTANTS & THEME (Catppuccin Mocha)
+# CONSTANTS & THEME (Inherits active EXVS theme via exvs_tui, fallback Catppuccin)
 # =============================================================================
 
-THEME = {
+_DEFAULT_THEME = {
     # Base (backgrounds & structure)
     "base": "#1e1e2e",       # Main background
     "mantle": "#181825",     # Darker panels
@@ -47,6 +48,21 @@ THEME = {
     "red": "#f38ba8",         # Errors
     "pink": "#f5c2e7",        # Special accents
 }
+
+def _load_theme() -> Dict[str, str]:
+    try:
+        from pathlib import Path
+        exvs_private = Path(__file__).resolve().parents[2] / "EmptyX.Theme" / "Private"
+        if exvs_private.is_dir() and str(exvs_private) not in sys.path:
+            sys.path.insert(0, str(exvs_private))
+        from exvs_tui.tokens import load_tui_theme
+        merged = dict(_DEFAULT_THEME)
+        merged.update(load_tui_theme())
+        return merged
+    except Exception:
+        return dict(_DEFAULT_THEME)
+
+THEME = _load_theme()
 
 # NerdFont icons for module types
 MODULE_ICONS = {
@@ -515,35 +531,47 @@ class ConfigTUI:
 # MAIN
 # =============================================================================
 
+def load_input_data(raw_input: str, demo: bool = False) -> Dict[str, Any]:
+    """Parse JSON config payload from stdin; only allow demo data when --demo is passed."""
+    text = raw_input.strip() if isinstance(raw_input, str) else ""
+    if not text:
+        if demo:
+            return {
+                "Modules": {
+                    "ExampleModule": {
+                        "Config": {"Theme": "Dark", "Version": "1.0"},
+                        "Secrets": {"ApiKey": "sk-123456"},
+                    }
+                }
+            }
+        raise ValueError("No JSON configuration received on stdin. Pass --demo for sample data.")
+    return json.loads(text)
+
+
 if __name__ == "__main__":
-    # Read JSON from stdin
-    # For testing, we can use dummy data if stdin is empty
-    # On Windows, stdin might be buffered.
+    parser = argparse.ArgumentParser(description="EmptyX Interactive Config TUI")
+    parser.add_argument(
+        "--demo",
+        action="store_true",
+        help="Launch with built-in ExampleModule sample data when stdin is empty.",
+    )
+    args = parser.parse_args()
+
     try:
         # Use utf-8-sig encoding to automatically strip BOM (PowerShell adds this)
         import io
         stdin_reader = io.TextIOWrapper(sys.stdin.buffer, encoding='utf-8-sig')
         input_str = stdin_reader.read().strip()
-    except:
+    except Exception as exc:
+        print(f"Error reading stdin: {exc}", file=sys.stderr)
         input_str = ""
-    
-    if not input_str:
-        # Dummy data for testing
-        data = {
-            "Modules": {
-                "ExampleModule": {
-                    "Config": {"Theme": "Dark", "Version": "1.0"},
-                    "Secrets": {"ApiKey": "sk-123456"}
-                }
-            }
-        }
-    else:
-        try:
-            data = json.loads(input_str)
-        except json.JSONDecodeError:
-            print("Error: Invalid JSON input")
-            sys.exit(1)
-            
+
+    try:
+        data = load_input_data(input_str, demo=args.demo)
+    except (ValueError, json.JSONDecodeError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
+
     app = ConfigTUI()
     app.run(data)
 

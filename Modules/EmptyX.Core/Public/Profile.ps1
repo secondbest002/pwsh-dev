@@ -1,4 +1,4 @@
-# ╔══════════════════════════════════════════════════════════════════════════════╗
+﻿# ╔══════════════════════════════════════════════════════════════════════════════╗
 # ║  Profile :: Profile Management Utilities                                     ║
 # ╚══════════════════════════════════════════════════════════════════════════════╝
 
@@ -18,9 +18,28 @@ function Update-EXProfile {
     [Alias('reload')]
     param()
     
-    if (Test-Path $PROFILE) {
+    if (Test-Path -LiteralPath $PROFILE) {
         Write-EXLog -Message "Reloading profile: $PROFILE" -Level Info -Source "Profile"
-        . $PROFILE
+        $escapedProfile = $PROFILE.Replace("'", "''")
+        $profileMod = New-Module -Name '__EmptyXProfileReload' -ScriptBlock ([scriptblock]::Create(". '$escapedProfile'; Export-ModuleMember -Function * -Alias * -Variable *"))
+        $excludedVars = @(
+            'PROFILE', 'PSBoundParameters', 'PSScriptRoot', 'PSCommandPath', 'MyInvocation',
+            'args', 'input', '_', 'null', 'true', 'false',
+            'ErrorActionPreference', 'VerbosePreference', 'DebugPreference',
+            'WarningPreference', 'InformationPreference', 'ProgressPreference',
+            'ConfirmPreference', 'WhatIfPreference'
+        )
+        foreach ($entry in $profileMod.ExportedFunctions.GetEnumerator()) {
+            Set-Item -Path "Function:\Global:$($entry.Key)" -Value $entry.Value.ScriptBlock -Force
+        }
+        foreach ($entry in $profileMod.ExportedAliases.GetEnumerator()) {
+            Set-Alias -Name $entry.Key -Value $entry.Value.Definition -Scope Global -Force
+        }
+        foreach ($entry in $profileMod.ExportedVariables.GetEnumerator()) {
+            if ($entry.Key -notin $excludedVars) {
+                Set-Variable -Name $entry.Key -Value $entry.Value.Value -Scope Global -Force -ErrorAction SilentlyContinue
+            }
+        }
         Write-EXLog -Message "Profile reloaded successfully!" -Level Info -Source "Profile"
     }
     else {
@@ -38,7 +57,7 @@ function Edit-EXProfile {
     [CmdletBinding()]
     param()
     
-    if (Test-Path $PROFILE) {
+    if (Test-Path -LiteralPath $PROFILE) {
         Write-EXLog -Message "Opening profile: $PROFILE" -Level Info -Source "Profile"
         code $PROFILE
     }

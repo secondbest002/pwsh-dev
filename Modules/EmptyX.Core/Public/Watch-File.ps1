@@ -21,8 +21,13 @@ function Watch-File {
     process {
         $item = $null
         try {
-            # Use Get-Item -Force to resolve hidden files
-            $item = Get-Item -Path $Path -Force -ErrorAction Stop
+            # Resolve literal path first (supports [brackets] and hidden files); fallback to -Path only for wildcards
+            if ($Path -match '[\*\?]') {
+                $item = Get-Item -Path $Path -Force -ErrorAction Stop | Select-Object -First 1
+            }
+            else {
+                $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+            }
         }
         catch {
             Write-EXLog -Message "Failed to resolve media path '$Path': $($_.Exception.Message)" -Level Warn -Source "EmptyX.Core"
@@ -31,7 +36,7 @@ function Watch-File {
 
         $absolutePath = $item.FullName
 
-        if (-not (Test-Path -LiteralPath $absolutePath -Force)) {
+        if (-not $item -or -not (Test-Path -LiteralPath $absolutePath)) {
             Write-EXLog -Message "Media path does not exist: '$absolutePath'" -Level Warn -Source "EmptyX.Core"
             return
         }
@@ -64,6 +69,15 @@ function Watch-File {
                 Start-Process -FilePath $vlcPath -ArgumentList "`"$absolutePath`""
             }
             else {
+                $allowedMediaExt = @(
+                    '.mp4', '.mkv', '.avi', '.mov', '.webm', '.wmv', '.flv', '.ts', '.m4v',
+                    '.mp3', '.flac', '.wav', '.m4a'
+                )
+                $ext = [System.IO.Path]::GetExtension($absolutePath).ToLowerInvariant()
+                if ($ext -notin $allowedMediaExt) {
+                    Write-EXLog -Message "Refusing to launch non-media file '$absolutePath' (extension '$ext' not in media allowlist)." -Level Error -Source "EmptyX.Core"
+                    return
+                }
                 Write-EXLog -Message "VLC not found. Launching system default media player for '$absolutePath'..." -Level Info -Source "EmptyX.Core"
                 Start-Process -FilePath $absolutePath
             }

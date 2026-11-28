@@ -43,8 +43,15 @@ function Get-EmptyXConfig {
 
         # Check Secrets first
         $SecretStore = Get-SecretStore
-        if ($SecretStore.ContainsKey($Module) -and $SecretStore[$Module].ContainsKey($Key)) {
-            return $SecretStore[$Module][$Key]
+        if ($SecretStore.ContainsKey($Module)) {
+            if ($Key) {
+                if ($SecretStore[$Module].ContainsKey($Key)) {
+                    return $SecretStore[$Module][$Key]
+                }
+            }
+            else {
+                return $SecretStore[$Module]
+            }
         }
         
         # Check Config second

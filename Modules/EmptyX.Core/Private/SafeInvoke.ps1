@@ -1,4 +1,4 @@
-# ╔══════════════════════════════════════════════════════════════════════════════╗
+﻿# ╔══════════════════════════════════════════════════════════════════════════════╗
 # ║  SafeInvoke.ps1 :: Resilient Execution Primitive                             ║
 # ╚══════════════════════════════════════════════════════════════════════════════╝
 
@@ -66,26 +66,39 @@ function Invoke-EXSafe {
         Write-EXLog -Message "Attempt $Attempt/$MaxRetries" -Level Debug -Source $Context
 
         try {
-            # Execute with timeout using a job
-            $Job = Start-Job -ScriptBlock $Action
-            $Completed = Wait-Job -Job $Job -Timeout $TimeoutSeconds
+            # Execute in an isolated runspace configured with current PWD and Stop error preference
+            $Ps = [powershell]::Create()
+            try {
+                $null = $Ps.AddScript('param($wd) Set-Location -LiteralPath $wd; $ErrorActionPreference = "Stop"').AddArgument($PWD.Path)
+                $null = $Ps.AddStatement().AddScript($Action.ToString())
+                $Async = $Ps.BeginInvoke()
 
-            if (-not $Completed) {
-                Stop-Job -Job $Job
-                Remove-Job -Job $Job -Force
-                throw [System.TimeoutException]::new("Operation timed out after $TimeoutSeconds seconds")
+                if (-not $Async.AsyncWaitHandle.WaitOne($TimeoutSeconds * 1000)) {
+                    $Ps.Stop()
+                    throw [System.TimeoutException]::new("Operation timed out after $TimeoutSeconds seconds")
+                }
+
+                try {
+                    $Result = $Ps.EndInvoke($Async)
+                }
+                catch [System.Management.Automation.MethodInvocationException] {
+                    if ($_.Exception.InnerException) {
+                        throw $_.Exception.InnerException
+                    }
+                    throw
+                }
+
+                if ($Ps.HadErrors -and $Ps.Streams.Error.Count -gt 0) {
+                    $firstErr = $Ps.Streams.Error[0]
+                    if ($firstErr.Exception) {
+                        throw $firstErr.Exception
+                    }
+                    throw [System.Exception]::new([string]$firstErr)
+                }
             }
-
-            # Check for job errors
-            if ($Job.State -eq 'Failed') {
-                $JobError = Receive-Job -Job $Job -ErrorAction SilentlyContinue
-                Remove-Job -Job $Job -Force
-                throw $JobError
+            finally {
+                $Ps.Dispose()
             }
-
-            # Success - retrieve result
-            $Result = Receive-Job -Job $Job
-            Remove-Job -Job $Job -Force
 
             if ($Attempt -gt 1) {
                 Write-EXLog -Message "Succeeded on attempt $Attempt" -Level Info -Source $Context
@@ -170,7 +183,9 @@ function Invoke-EXCommand {
 
     $StartInfo = [System.Diagnostics.ProcessStartInfo]::new()
     $StartInfo.FileName = $CommandPath.Source
-    $StartInfo.Arguments = $Arguments -join ' '
+    foreach ($arg in $Arguments) {
+        $null = $StartInfo.ArgumentList.Add([string]$arg)
+    }
     $StartInfo.UseShellExecute = $false
     $StartInfo.RedirectStandardOutput = $true
     $StartInfo.RedirectStandardError = $true

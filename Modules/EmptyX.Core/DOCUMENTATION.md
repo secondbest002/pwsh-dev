@@ -15,7 +15,6 @@ EmptyX.Core is the **foundation layer** of the EmptyX ecosystem, providing enter
 ## 🎯 Core Features
 
 ### 1️⃣ **Bootstrap & Module Discovery**
-- `Initialize-EXModules` - Auto-discover and load modules
 - `Initialize-EXCore` - Initialize core systems
 - `Get-EXLoadedModules` - List all loaded modules
 - `Test-EXCoreInitialized` - Check if core is ready
@@ -33,6 +32,7 @@ EmptyX.Core is the **foundation layer** of the EmptyX ecosystem, providing enter
 - `Get-EXLogFile` - Get current log file
 
 ### 4️⃣ **Configuration Management**
+- `Get-EXDataRoot` - Returns canonical EmptyX data root directory
 - `Get-EXConfig` - Retrieve configuration values
 - `Set-EXConfig` - Update configuration values
 - `Get-EXConfigPath` - Get config file path

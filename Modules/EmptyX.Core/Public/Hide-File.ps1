@@ -20,25 +20,24 @@ function Hide-File {
 
     process {
         foreach ($p in $Path) {
-            $resolvedPaths = $null
+            $items = $null
             try {
-                $resolvedPaths = Resolve-Path -Path $p -ErrorAction Stop
+                if ($p -match '[\*\?]') {
+                    $items = @(Get-Item -Path $p -Force -ErrorAction Stop)
+                }
+                else {
+                    $items = @(Get-Item -LiteralPath $p -Force -ErrorAction Stop)
+                }
             }
             catch {
                 Write-EXLog -Message "Failed to resolve path '$p': $($_.Exception.Message)" -Level Warn -Source "EmptyX.Core"
                 continue
             }
 
-            foreach ($resolvedPath in $resolvedPaths) {
-                $absolutePath = $resolvedPath.ProviderPath
-
-                if (-not (Test-Path -LiteralPath $absolutePath)) {
-                    Write-EXLog -Message "Path does not exist: '$absolutePath'" -Level Warn -Source "EmptyX.Core"
-                    continue
-                }
+            foreach ($item in $items) {
+                $absolutePath = $item.FullName
 
                 try {
-                    $item = Get-Item -LiteralPath $absolutePath
                     if (($item.Attributes -band [System.IO.FileAttributes]::Hidden) -ne [System.IO.FileAttributes]::Hidden) {
                         $item.Attributes = $item.Attributes -bor [System.IO.FileAttributes]::Hidden
                         Write-EXLog -Message "Successfully hid path: '$absolutePath'" -Level Info -Source "EmptyX.Core"

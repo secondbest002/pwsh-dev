@@ -56,10 +56,9 @@ Describe "Scope Bug Prevention (Lesson 001)" {
         }
     }
 
-    Context "Initialize-EXModules Deprecation Warning" {
-        It "Shows deprecation warning when called" {
-            $warnings = Initialize-EXModules -Path "C:\NonExistent" 3>&1 2>$null
-            $warnings | Should -Not -BeNullOrEmpty
+    Context "Initialize-EXModules Retirement" {
+        It "No longer exports deprecated Initialize-EXModules" {
+            Get-Command Initialize-EXModules -Module $script:ModuleName -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
         }
     }
 }

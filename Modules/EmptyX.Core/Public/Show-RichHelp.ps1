@@ -162,8 +162,12 @@ function Show-RichHelp {
             # Clear progress bar BEFORE Python renders to prevent UI overlap
             Write-Progress -Activity "Rich Help" -Completed
 
-            # Invoke Python
+            # Invoke Python and fall back to native Get-Help on failure
             & $PythonExe $PyArgs
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warning "Rich Help renderer exited with code $LASTEXITCODE. Falling back to native Get-Help."
+                Get-Help @HelpArgs
+            }
         }
         finally {
             # Safety net: ensure progress is cleared even on error

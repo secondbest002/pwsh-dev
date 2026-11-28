@@ -10,7 +10,6 @@
     
     FunctionsToExport = @(
         # === BOOTSTRAP ===
-        'Initialize-EXModules',  # ⚠️ DEPRECATED: Scope trap - see lesson 001
         'Initialize-EXCore',
         'Get-EXLoadedModules',
         'Test-EXCoreInitialized',
@@ -28,6 +27,7 @@
         'Get-EXLogFile',
         
         # === CONFIGURATION ===
+        'Get-EXDataRoot',
         'Get-EXConfig',
         'Set-EXConfig',
         'Get-EXConfigPath',

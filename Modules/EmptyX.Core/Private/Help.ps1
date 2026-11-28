@@ -37,7 +37,6 @@ function Get-EXHelp {
     # Function catalog with categories and descriptions
     $Catalog = @(
         # Bootstrap
-        [PSCustomObject]@{ Category = "Bootstrap"; Name = "Initialize-EXModules"; Alias = ""; Description = "Auto-discover and load .ps1 files from a directory" }
         [PSCustomObject]@{ Category = "Bootstrap"; Name = "Initialize-EXCore"; Alias = ""; Description = "Main initialization entry point" }
         [PSCustomObject]@{ Category = "Bootstrap"; Name = "Get-EXLoadedModules"; Alias = ""; Description = "List all loaded module files" }
         [PSCustomObject]@{ Category = "Bootstrap"; Name = "Test-EXCoreInitialized"; Alias = ""; Description = "Check if Core is fully initialized" }
@@ -55,6 +54,7 @@ function Get-EXHelp {
         [PSCustomObject]@{ Category = "Logging"; Name = "Get-EXLogFile"; Alias = ""; Description = "Get current log file path" }
         
         # Config
+        [PSCustomObject]@{ Category = "Config"; Name = "Get-EXDataRoot"; Alias = ""; Description = "Get canonical EmptyX data root directory" }
         [PSCustomObject]@{ Category = "Config"; Name = "Get-EXConfig"; Alias = ""; Description = "Read config with dot-notation keys" }
         [PSCustomObject]@{ Category = "Config"; Name = "Set-EXConfig"; Alias = ""; Description = "Update and persist config value" }
         [PSCustomObject]@{ Category = "Config"; Name = "Get-EXConfigPath"; Alias = ""; Description = "Get config file path" }

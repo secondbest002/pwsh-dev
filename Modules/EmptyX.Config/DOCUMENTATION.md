@@ -213,7 +213,7 @@ Import-EXConfig -Path "C:\Backup\config-20260109.json"
 ---
 
 $outputPath = Get-EXConfig -Key "Downloader.OutputPath"
-Get-YouTube -Url $url -OutputPath $outputPath
+Get-Instagram -Target $target -Output $outputPath
 ```
 
 ---

@@ -47,20 +47,20 @@ function Assert-EXPath {
         throw (New-EXError -Code "EX_PATH_EMPTY" -Message "Path cannot be empty" -Source "Assert-EXPath")
     }
 
-    # Security: Block path traversal attacks
-    if ($Path -match '\.\.' -or $Path -match '[<>"|?*]') {
+    # Security: Block path traversal attacks by segment (allows filenames like v1..2.txt)
+    if ($Path -match '(^|[\\/])\.\.([\\/]|$)' -or $Path -match '[<>"|?*]') {
         throw (New-EXError -Code "EX_PATH_INVALID" -Message "Path contains invalid characters or traversal patterns: $Path" -Source "Assert-EXPath")
     }
 
     # Check existence
-    $Exists = Test-Path $Path
+    $Exists = Test-Path -LiteralPath $Path
 
     if (-not $Exists) {
         if ($Create -and $Type -eq "Directory") {
             try {
                 New-Item -ItemType Directory -Path $Path -Force | Out-Null
                 Write-EXLog -Message "Created directory: $Path" -Level Info -Source "Assert-EXPath"
-                return (Resolve-Path $Path).Path
+                return (Resolve-Path -LiteralPath $Path).Path
             }
             catch {
                 throw (New-EXError -Code "EX_PATH_CREATE_FAILED" -Message "Failed to create directory: $Path. Error: $_" -Source "Assert-EXPath")
@@ -70,7 +70,7 @@ function Assert-EXPath {
     }
 
     # Type validation
-    $Item = Get-Item $Path
+    $Item = Get-Item -LiteralPath $Path
     if ($Type -eq "File" -and $Item.PSIsContainer) {
         throw (New-EXError -Code "EX_PATH_TYPE_MISMATCH" -Message "Expected file but found directory: $Path" -Source "Assert-EXPath")
     }
@@ -141,7 +141,13 @@ function Assert-EXUrl {
                 throw (New-EXError -Code "EX_URL_UNREACHABLE" -Message "URL returned HTTP $($Response.StatusCode): $Url" -Source "Assert-EXUrl")
             }
         }
-        catch [System.Net.WebException] {
+        catch [System.Net.Http.HttpRequestException], [Microsoft.PowerShell.Commands.HttpResponseException], [System.Net.WebException] {
+            throw (New-EXError -Code "EX_URL_UNREACHABLE" -Message "URL is not reachable: $Url. Error: $($_.Exception.Message)" -Source "Assert-EXUrl")
+        }
+        catch {
+            if ($_.TargetObject -and (Test-EXError $_.TargetObject)) {
+                throw
+            }
             throw (New-EXError -Code "EX_URL_UNREACHABLE" -Message "URL is not reachable: $Url. Error: $($_.Exception.Message)" -Source "Assert-EXUrl")
         }
     }

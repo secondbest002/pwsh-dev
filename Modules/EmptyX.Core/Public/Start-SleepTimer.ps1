@@ -76,11 +76,59 @@ function ConvertTo-SleepDurationMinutes {
 }
 
 function Get-SleepTimerStatePath {
-    $configDir = Join-Path $HOME '.config\emptyx'
-    if (-not (Test-Path $configDir)) {
+    $configDir = if (Get-Command Get-EXDataRoot -ErrorAction SilentlyContinue) {
+        Get-EXDataRoot
+    }
+    else {
+        Join-Path $HOME '.config\emptyx'
+    }
+    if (-not (Test-Path -LiteralPath $configDir)) {
         $null = New-Item -ItemType Directory -Path $configDir -Force
     }
     return (Join-Path $configDir 'sleeptimer.json')
+}
+
+function Test-SleepTimerWorkerAlive {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory = $true)]
+        $State
+    )
+
+    if (-not $State -or -not $State.PID) {
+        return $false
+    }
+
+    $proc = Get-Process -Id $State.PID -ErrorAction SilentlyContinue
+    if (-not $proc) {
+        return $false
+    }
+
+    if ($proc.ProcessName -notin @('pwsh', 'powershell')) {
+        return $false
+    }
+
+    if ($State.PSObject.Properties['ProcessName'] -and $State.ProcessName) {
+        if ($proc.ProcessName -ne $State.ProcessName) {
+            return $false
+        }
+    }
+
+    if ($State.PSObject.Properties['ProcessStartTimeUtc'] -and $State.ProcessStartTimeUtc) {
+        try {
+            $recordedUtc = [DateTime]::Parse($State.ProcessStartTimeUtc).ToUniversalTime()
+            $actualUtc = $proc.StartTime.ToUniversalTime()
+            if ([Math]::Abs(($actualUtc - $recordedUtc).TotalSeconds) -ge 5) {
+                return $false
+            }
+        }
+        catch {
+            return $false
+        }
+    }
+
+    return $true
 }
 
 function Get-SleepTimer {
@@ -93,22 +141,18 @@ function Get-SleepTimer {
 
     $statePath = Get-SleepTimerStatePath
 
-    if (-not (Test-Path $statePath)) {
+    if (-not (Test-Path -LiteralPath $statePath)) {
         return $null
     }
 
     try {
-        $json = Get-Content -Path $statePath -Raw -ErrorAction Stop
+        $json = Get-Content -LiteralPath $statePath -Raw -ErrorAction Stop
         $state = $json | ConvertFrom-Json
 
-        # Verify worker process is still alive
-        if ($state.PID) {
-            $proc = Get-Process -Id $state.PID -ErrorAction SilentlyContinue
-            if (-not $proc) {
-                # Stale state file from previous dead process
-                Remove-Item -Path $statePath -Force -ErrorAction SilentlyContinue
-                return $null
-            }
+        # Verify worker process identity is still alive
+        if (-not (Test-SleepTimerWorkerAlive -State $state)) {
+            Remove-Item -LiteralPath $statePath -Force -ErrorAction SilentlyContinue
+            return $null
         }
 
         $endTime = [DateTime]::Parse($state.EndTime)
@@ -149,21 +193,20 @@ function Stop-SleepTimer {
     $statePath = Get-SleepTimerStatePath
     $cancelled = $false
 
-    if (Test-Path $statePath) {
+    if (Test-Path -LiteralPath $statePath) {
         try {
-            $json = Get-Content -Path $statePath -Raw -ErrorAction SilentlyContinue
+            $json = Get-Content -LiteralPath $statePath -Raw -ErrorAction SilentlyContinue
             $state = $json | ConvertFrom-Json
-            if ($state.PID) {
-                $proc = Get-Process -Id $state.PID -ErrorAction SilentlyContinue
-                if ($proc) {
-                    Stop-Process -Id $state.PID -Force -ErrorAction SilentlyContinue
-                    $cancelled = $true
-                }
+            if (Test-SleepTimerWorkerAlive -State $state) {
+                Stop-Process -Id $state.PID -Force -ErrorAction SilentlyContinue
+                $cancelled = $true
             }
         }
-        catch { }
+        catch {
+            Write-Verbose "Stop-SleepTimer state inspection error: $_"
+        }
 
-        Remove-Item -Path $statePath -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $statePath -Force -ErrorAction SilentlyContinue
         $cancelled = $true
     }
 
@@ -385,32 +428,40 @@ function Start-SleepTimer {
     }
 
     # Background worker mode
-    # Construct script for background worker
+    $timerId = [guid]::NewGuid().ToString('N')
+
+    # Construct script for background worker (parent owns state file creation)
     $workerScript = @"
 `$ErrorActionPreference = 'SilentlyContinue'
 `$minutes = $minutes
 `$action = '$Action'
+`$timerId = '$timerId'
 `$stateFile = '$($statePath.Replace("'", "''"))'
 `$targetTime = (Get-Date).AddMinutes(`$minutes)
 
-`$state = @{
-    PID             = `$PID
-    StartTime       = (Get-Date).ToString('o')
-    EndTime         = `$targetTime.ToString('o')
-    DurationMinutes = `$minutes
-    Action          = `$action
-    Status          = 'Running'
+# Startup grace wait (up to 3s) for parent to write sleeptimer.json with matching TimerId
+`$ready = `$false
+for (`$i = 0; `$i -lt 30; `$i++) {
+    if (Test-Path -LiteralPath `$stateFile) {
+        try {
+            `$st = Get-Content -LiteralPath `$stateFile -Raw | ConvertFrom-Json
+            if (`$st.TimerId -eq `$timerId) {
+                `$ready = `$true
+                break
+            }
+        } catch { }
+    }
+    Start-Sleep -Milliseconds 100
 }
-
-`$dir = Split-Path `$stateFile
-if (-not (Test-Path `$dir)) {
-    `$null = New-Item -ItemType Directory -Path `$dir -Force
-}
-`$state | ConvertTo-Json | Set-Content -Path `$stateFile -Force
+if (-not `$ready) { exit }
 
 `$beeped = `$false
 while ((Get-Date) -lt `$targetTime) {
-    if (-not (Test-Path `$stateFile)) { exit }
+    if (-not (Test-Path -LiteralPath `$stateFile)) { exit }
+    try {
+        `$cur = Get-Content -LiteralPath `$stateFile -Raw | ConvertFrom-Json
+        if (`$cur.TimerId -ne `$timerId) { exit }
+    } catch { exit }
 
     `$diff = (`$targetTime - (Get-Date)).TotalSeconds
     if (`$diff -le 60 -and -not `$beeped) {
@@ -441,8 +492,8 @@ foreach (`$proc in `$targetProcs) {
 Start-Sleep -Seconds 4
 
 # Clean up state file
-if (Test-Path `$stateFile) {
-    Remove-Item -Path `$stateFile -Force -ErrorAction SilentlyContinue
+if (Test-Path -LiteralPath `$stateFile) {
+    Remove-Item -LiteralPath `$stateFile -Force -ErrorAction SilentlyContinue
 }
 
 # Execute power action
@@ -465,16 +516,20 @@ else {
 
     $proc = Start-Process -FilePath $psExe -ArgumentList '-NoProfile', '-WindowStyle', 'Hidden', '-EncodedCommand', $encoded -PassThru
 
-    # Write immediate state in case child process takes a second to start
+    # Parent writes authoritative state with full process identity
+    $procStartUtc = try { $proc.StartTime.ToUniversalTime().ToString('o') } catch { (Get-Date).ToUniversalTime().ToString('o') }
     $immediateState = @{
-        PID             = $proc.Id
-        StartTime       = (Get-Date).ToString('o')
-        EndTime         = $targetTime.ToString('o')
-        DurationMinutes = $minutes
-        Action          = $Action
-        Status          = 'Running'
+        PID                 = $proc.Id
+        TimerId             = $timerId
+        ProcessName         = $proc.ProcessName
+        ProcessStartTimeUtc = $procStartUtc
+        StartTime           = (Get-Date).ToString('o')
+        EndTime             = $targetTime.ToString('o')
+        DurationMinutes     = $minutes
+        Action              = $Action
+        Status              = 'Running'
     }
-    $immediateState | ConvertTo-Json | Set-Content -Path $statePath -Force
+    $immediateState | ConvertTo-Json | Set-Content -LiteralPath $statePath -Force
 
     $iconClock = if (Get-Command Get-EXGlyph -ErrorAction SilentlyContinue) { Get-EXGlyph "Uptime" } else { "[T]" }
     $iconSuccess = if (Get-Command Get-EXGlyph -ErrorAction SilentlyContinue) { Get-EXGlyph "Success" } else { "[OK]" }

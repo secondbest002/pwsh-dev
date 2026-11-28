@@ -23,8 +23,12 @@ function Show-File {
         foreach ($p in $Path) {
             $items = $null
             try {
-                # Get-Item -Force resolves wildcards and retrieves hidden items
-                $items = Get-Item -Path $p -Force -ErrorAction Stop
+                if ($p -match '[\*\?]') {
+                    $items = @(Get-Item -Path $p -Force -ErrorAction Stop)
+                }
+                else {
+                    $items = @(Get-Item -LiteralPath $p -Force -ErrorAction Stop)
+                }
             }
             catch {
                 Write-EXLog -Message "Failed to resolve path '$p': $($_.Exception.Message)" -Level Warn -Source "EmptyX.Core"

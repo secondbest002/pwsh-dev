@@ -5,14 +5,26 @@
 
 # Script-scope state
 $Script:EXConfigCache = $null
-# Resolve the EmptyX data root reliably (avoids $HOME mismatch on
-# shared / folder-redirected Windows machines)
-$Script:EXDataRoot = if ($PROFILE) {
-    Join-Path (Split-Path $PROFILE -Parent) '.emptyx'
-} else {
-    Join-Path $HOME '.emptyx'
+
+function Get-EXDataRoot {
+    <#
+    .SYNOPSIS
+    Returns the canonical EmptyX data root directory.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+
+    return (Join-Path $HOME '.config\emptyx')
 }
-$Script:EXConfigPath = Join-Path $Script:EXDataRoot 'config.json'
+
+$Script:EXDataRoot = Get-EXDataRoot
+$Script:EXLegacyConfigPath = Join-Path $HOME '.emptyx\config.json'
+$Script:EXConfigPath = if (-not (Test-Path -LiteralPath (Join-Path $Script:EXDataRoot 'config.json')) -and (Test-Path -LiteralPath $Script:EXLegacyConfigPath)) {
+    $Script:EXLegacyConfigPath
+} else {
+    Join-Path $Script:EXDataRoot 'config.json'
+}
 $Script:EXConfigInitialized = $false
 
 function Get-EXConfigPath {

@@ -1,19 +1,32 @@
 # Core Configuration Logic for EmptyX.Config
 
-$script:ConfigDir = Join-Path $Home ".emptyx"
-$script:ConfigPath = Join-Path $script:ConfigDir "config.json"
+$script:DefaultConfigDir = if (Get-Command Get-EXDataRoot -ErrorAction SilentlyContinue) {
+    Get-EXDataRoot
+}
+else {
+    Join-Path $HOME '.config\emptyx'
+}
+$script:ConfigDir = $script:DefaultConfigDir
+$script:ConfigPath = Join-Path $script:ConfigDir "modules-config.json"
 $script:SecretsPath = Join-Path $script:ConfigDir "secrets.xml"
 
 function Ensure-ConfigDir {
-    if (-not (Test-Path $script:ConfigDir)) {
+    if (-not (Test-Path -LiteralPath $script:ConfigDir)) {
         New-Item -Path $script:ConfigDir -ItemType Directory -Force | Out-Null
     }
 }
 
 function Get-ConfigStore {
     Ensure-ConfigDir
-    if (Test-Path $script:ConfigPath) {
-        return Get-Content $script:ConfigPath -Raw | ConvertFrom-Json -AsHashtable
+    $resolvedConfigPath = $script:ConfigPath
+    if (-not (Test-Path -LiteralPath $resolvedConfigPath) -and $script:ConfigDir -eq $script:DefaultConfigDir) {
+        $legacyConfig = Join-Path $HOME '.emptyx\config.json'
+        if (Test-Path -LiteralPath $legacyConfig) {
+            $resolvedConfigPath = $legacyConfig
+        }
+    }
+    if (Test-Path -LiteralPath $resolvedConfigPath) {
+        return Get-Content -LiteralPath $resolvedConfigPath -Raw | ConvertFrom-Json -AsHashtable
     }
     return @{}
 }
@@ -21,19 +34,107 @@ function Get-ConfigStore {
 function Save-ConfigStore {
     param([hashtable]$Config)
     Ensure-ConfigDir
-    $Config | ConvertTo-Json -Depth 5 | Set-Content $script:ConfigPath
+    $Config | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $script:ConfigPath
+}
+
+function ConvertTo-PlainSecretText {
+    param($Value)
+    if ($Value -is [System.Security.SecureString]) {
+        $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($Value)
+        try {
+            return [System.Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
+        }
+        finally {
+            [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+        }
+    }
+    return $Value
 }
 
 function Get-SecretStore {
     Ensure-ConfigDir
-    if (Test-Path $script:SecretsPath) {
-        return Import-CliXml $script:SecretsPath
+    $resolvedSecretsPath = $script:SecretsPath
+    if (-not (Test-Path -LiteralPath $resolvedSecretsPath) -and $script:ConfigDir -eq $script:DefaultConfigDir) {
+        $legacySecrets = Join-Path $HOME '.emptyx\secrets.xml'
+        if (Test-Path -LiteralPath $legacySecrets) {
+            $resolvedSecretsPath = $legacySecrets
+        }
+    }
+    if (Test-Path -LiteralPath $resolvedSecretsPath) {
+        $RawStore = Import-CliXml -LiteralPath $resolvedSecretsPath
+        if ($RawStore -is [hashtable]) {
+            $Decrypted = @{}
+            foreach ($Mod in $RawStore.Keys) {
+                $ModSecrets = $RawStore[$Mod]
+                if ($ModSecrets -is [hashtable]) {
+                    $Decrypted[$Mod] = @{}
+                    foreach ($K in $ModSecrets.Keys) {
+                        $Decrypted[$Mod][$K] = ConvertTo-PlainSecretText $ModSecrets[$K]
+                    }
+                }
+                else {
+                    $Decrypted[$Mod] = ConvertTo-PlainSecretText $ModSecrets
+                }
+            }
+            return $Decrypted
+        }
+        return @{}
     }
     return @{}
 }
 
+function ConvertTo-EncryptedSecretValue {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingConvertToSecureStringWithPlainText', '', Justification = 'Legacy string secrets are converted to SecureString for DPAPI encryption at rest via Export-CliXml.')]
+    param($Value)
+
+    if ($null -eq $Value -or $Value -is [System.Security.SecureString]) {
+        return $Value
+    }
+    if ($Value -is [string]) {
+        if ($Value.Length -gt 0) {
+            return ConvertTo-SecureString -String $Value -AsPlainText -Force
+        }
+        return $Value
+    }
+    if ($Value -is [hashtable]) {
+        $Result = @{}
+        foreach ($K in $Value.Keys) {
+            $Result[$K] = ConvertTo-EncryptedSecretValue -Value $Value[$K]
+        }
+        return $Result
+    }
+    if ($Value -is [System.Management.Automation.PSCustomObject]) {
+        $Result = @{}
+        foreach ($Prop in $Value.PSObject.Properties) {
+            $Result[$Prop.Name] = ConvertTo-EncryptedSecretValue -Value $Prop.Value
+        }
+        return $Result
+    }
+    return $Value
+}
+
+function Assert-NoPlaintextSecretLeaf {
+    param($Value, [string]$Path = 'root')
+    if ($Value -is [string] -and $Value.Length -gt 0) {
+        throw "Refusing to persist plaintext secret string at '$Path'."
+    }
+    if ($Value -is [hashtable]) {
+        foreach ($K in $Value.Keys) {
+            Assert-NoPlaintextSecretLeaf -Value $Value[$K] -Path "$Path.$K"
+        }
+    }
+    elseif ($Value -is [System.Management.Automation.PSCustomObject]) {
+        foreach ($Prop in $Value.PSObject.Properties) {
+            Assert-NoPlaintextSecretLeaf -Value $Prop.Value -Path "$Path.$($Prop.Name)"
+        }
+    }
+}
+
 function Save-SecretStore {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingConvertToSecureStringWithPlainText', '', Justification = 'Legacy string secrets are converted to SecureString for DPAPI encryption at rest via Export-CliXml.')]
     param([hashtable]$Secrets)
     Ensure-ConfigDir
-    $Secrets | Export-CliXml $script:SecretsPath
+    $Encrypted = ConvertTo-EncryptedSecretValue -Value $Secrets
+    Assert-NoPlaintextSecretLeaf -Value $Encrypted
+    $Encrypted | Export-CliXml $script:SecretsPath
 }

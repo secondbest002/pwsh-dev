@@ -30,7 +30,7 @@ function Edit-EXModule {
         [string]$Editor = "code"
     )
     
-    $ModulesDir = "$HOME\Documents\PowerShell\Modules"
+    $ModulesDir = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
     
     # Validate modules directory exists
     try {
@@ -58,8 +58,14 @@ function Edit-EXModule {
     }
     
     # Use FZF to select a file to edit
+    $PreviewCmd = if (Get-Command bat -ErrorAction SilentlyContinue) {
+        'bat --style=numbers --color=always --line-range :30 {}'
+    }
+    else {
+        'pwsh -NoProfile -Command "Get-Content -LiteralPath ''{}'' -TotalCount 30"'
+    }
     $Selection = $Files | ForEach-Object { $_.FullName } | 
-    fzf --prompt="[EmptyX] Edit Module > " --height=40% --reverse --preview="head -30 {}"
+    fzf --prompt="[EmptyX] Edit Module > " --height=40% --reverse --preview="$PreviewCmd"
     
     if ($Selection) {
         Write-EXLog -Message "Opening: $Selection" -Level Info -Source "mod"

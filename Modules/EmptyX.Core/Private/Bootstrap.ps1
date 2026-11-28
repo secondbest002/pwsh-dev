@@ -27,67 +27,6 @@ function Get-EXModuleFiles {
     Where-Object { $_.Name -notin $Exclude }
 }
 
-function Initialize-EXModules {
-    <#
-    .SYNOPSIS
-    [DEPRECATED] Dynamically discover and load all .ps1 files.
-    .DESCRIPTION
-    ⚠️ DEPRECATED: This function runs in FUNCTION SCOPE. Functions defined in loaded
-    files will NOT persist after this function ends ("Black Hole" bug - see lesson 001).
-    
-    Use Get-EXModuleFiles for discovery, then dot-source at MODULE ROOT LEVEL:
-    
-        $Files = Get-EXModuleFiles -Path $Path
-        foreach ($File in $Files) { . $File.FullName }  # At .psm1 root!
-    
-    This function is preserved for backwards compatibility only.
-    #>
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$Path,
-
-        [Parameter()]
-        [ValidateSet("Private", "Public", "Extension")]
-        [string]$Type = "Private",
-
-        [Parameter()]
-        [string[]]$Exclude = @()
-    )
-
-    # ⚠️ DEPRECATION WARNING
-    Write-Warning "[Bootstrap] Initialize-EXModules is DEPRECATED (lesson 001: Scope Bug)."
-    Write-Warning "[Bootstrap] Functions loaded here may vanish after this function ends."
-    Write-Warning "[Bootstrap] Use Get-EXModuleFiles + dot-source at module root level instead."
-
-    $Files = Get-EXModuleFiles -Path $Path -Exclude $Exclude
-
-    foreach ($File in $Files) {
-        $ModuleKey = "$Type`:$($File.Name)"
-        if ($Script:EXLoadedModules.ContainsKey($ModuleKey)) { continue }
-
-        try {
-            . $File.FullName
-            $Script:EXLoadedModules[$ModuleKey] = @{
-                Path     = $File.FullName
-                LoadedAt = Get-Date
-                Type     = $Type
-            }
-            
-            if (Get-Command Publish-EXEvent -ErrorAction SilentlyContinue) {
-                Publish-EXEvent -EventName "ModuleLoaded" -Data @{
-                    Name = $File.BaseName
-                    Path = $File.FullName
-                    Type = $Type
-                }
-            }
-        }
-        catch {
-            Write-Warning "[Bootstrap] Failed to load $($File.Name): $_"
-        }
-    }
-}
-
 function Get-EXLoadedModules {
     <#
     .SYNOPSIS
