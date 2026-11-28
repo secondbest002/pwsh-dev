@@ -39,7 +39,7 @@ $PSModules = @(
     @{ Name = 'Terminal-Icons'; AllowPrerelease = $false; Force = $true }
 )
 
-$WorkspacePath = "$HOME\Documents\PowerShell"
+$WorkspacePath = Split-Path -Path $PSScriptRoot -Parent
 
 # Try to use EXVS Theme output, fallback to standard Write-Host
 $HasEXVS = [bool](Get-Command Write-SereneLog -ErrorAction SilentlyContinue)
@@ -80,6 +80,9 @@ else {
             Out-Log "--> Installing $app via Scoop..." 'Warning'
             try {
                 scoop install $app | Out-Null
+                if ($LASTEXITCODE -ne 0) {
+                    throw "scoop exited with code $LASTEXITCODE"
+                }
                 Out-Log "--> ✓ $app successfully installed." 'Success'
             }
             catch {
@@ -153,15 +156,27 @@ foreach ($mod in $PSModules) {
 Out-Log "`nStep 3/3: Verifying Python Dependencies..." 'Info'
 
 if (Get-Command python -ErrorAction SilentlyContinue) {
-    # Discover all requirements.txt inside the workspace
-    $ReqFiles = Get-ChildItem -Path "$WorkspacePath\Modules" -Filter 'requirements.txt' -Recurse -File
+    # Discover all requirements.txt inside the workspace, excluding .venv directories
+    $ReqFiles = @(Get-ChildItem -Path "$WorkspacePath\Modules" -Filter 'requirements.txt' -Recurse -File |
+        Where-Object { $_.FullName -notmatch '[\\/]\.venv[\\/]' })
 
     if ($ReqFiles.Count -gt 0) {
         Out-Log "--> Found $($ReqFiles.Count) requirements.txt files to process." 'Info'
         foreach ($req in $ReqFiles) {
             Out-Log "--> Syncing $(Split-Path $req.Directory -Leaf)\requirements.txt ..." 'Warning'
             try {
-                $null = & python -m pip install -q -U -r $req.FullName 2>&1
+                $targetPython = 'python'
+                $candidateVenvs = @(
+                    (Join-Path $req.Directory.FullName '.venv\Scripts\python.exe')
+                    (Join-Path $req.Directory.FullName 'Private\Resources\Python\.venv\Scripts\python.exe')
+                )
+                foreach ($venvPy in $candidateVenvs) {
+                    if (Test-Path -LiteralPath $venvPy) {
+                        $targetPython = $venvPy
+                        break
+                    }
+                }
+                $null = & $targetPython -m pip install -q -U -r $req.FullName 2>&1
                 if ($LASTEXITCODE -eq 0) {
                     Out-Log "    ✓ Requirements satisfied." 'Success'
                 }

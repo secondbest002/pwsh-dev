@@ -48,6 +48,7 @@ dist/
 # [4] PowerShell Specific
 # ------------------------------------------------------------------------------
 *.ps1xml
+!Modules/PSScriptAnalyzer/**/*.ps1xml
 *cache*
 *.pdb
 

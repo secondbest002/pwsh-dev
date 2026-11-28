@@ -1,4 +1,4 @@
-# [0] PRE-FLIGHT
+﻿# [0] PRE-FLIGHT
 # ------------------------------------------------------------------------------
 try { Clear-Host } catch { }
 
@@ -27,15 +27,8 @@ if (Test-Path $MyBin) {
 # [2.5] THE SERENE TRINITY (Core Tools)
 # ------------------------------------------------------------------------------
 # These tools are prioritized for robust execution regardless of module state.
-try {
-    if (Get-Command zoxide -ErrorAction SilentlyContinue) {
-        zoxide init powershell | Out-String | Invoke-Expression
-    }
-}
-catch {
-    Write-Verbose "Zoxide init skipped: $_"
-}
-if (Get-Module -ListAvailable PSFzf) { Import-Module PSFzf -ErrorAction SilentlyContinue }
+# Zoxide initialization has been moved below Oh My Posh to preserve prompt hooks
+Import-Module PSFzf -ErrorAction SilentlyContinue
 if (Get-Command bat -ErrorAction SilentlyContinue) { Set-Alias cat bat }
 if (Get-Command glow -ErrorAction SilentlyContinue) { Set-Alias view glow }
 
@@ -43,18 +36,23 @@ if (Get-Command glow -ErrorAction SilentlyContinue) { Set-Alias view glow }
 # ------------------------------------------------------------------------------
 # Suppress unapproved verb warnings and load essential modules
 try {
-    Import-Module EmptyX.Core -Force -DisableNameChecking -WarningAction SilentlyContinue
-    Import-Module EmptyX.Theme -Force -DisableNameChecking -WarningAction SilentlyContinue
+    Import-Module EmptyX.Core -DisableNameChecking -WarningAction SilentlyContinue
+    if (-not (Get-Module EmptyX.Theme)) {
+        Import-Module EmptyX.Theme -DisableNameChecking -WarningAction SilentlyContinue
+    }
 }
 catch {
     Write-Verbose "Core Module Load Error: $_"
 }
 
-# Terminal-Icons: Use explicit path (module-by-name resolution is unreliable for this module)
-$TerminalIconsPath = Join-Path $HOME 'Documents\PowerShell\Modules\Terminal-Icons\0.11.0\Terminal-Icons.psd1'
-if (Test-Path $TerminalIconsPath) {
+# Terminal-Icons: Resolve latest installed version dynamically
+$TerminalIconsRoot = Join-Path $HOME 'Documents\PowerShell\Modules\Terminal-Icons'
+$TerminalIconsPath = Get-ChildItem -Path $TerminalIconsRoot -Filter 'Terminal-Icons.psd1' -Recurse -Depth 1 -ErrorAction SilentlyContinue |
+    Sort-Object { try { [version]$_.Directory.Name } catch { [version]'0.0.0' } } -Descending |
+    Select-Object -First 1 -ExpandProperty FullName
+if ($TerminalIconsPath -and (Test-Path -LiteralPath $TerminalIconsPath)) {
     try {
-        Import-Module $TerminalIconsPath -Force -DisableNameChecking -WarningAction SilentlyContinue
+        Import-Module $TerminalIconsPath -Force -DisableNameChecking -WarningAction SilentlyContinue -ErrorAction Stop
     }
     catch {
         Write-Verbose "Terminal-Icons load skipped: $_"
@@ -83,22 +81,28 @@ try {
             $PoshThemeName = $PoshCfg.theme
         }
         if (-not $PoshThemeName) { $PoshThemeName = $PoshDefaultTheme }
+        if ($PoshThemeName -notmatch '^[a-zA-Z0-9._-]+$') {
+            Write-Warning "Invalid Oh My Posh theme name '$PoshThemeName'. Falling back to '$PoshDefaultTheme'."
+            $PoshThemeName = $PoshDefaultTheme
+        }
 
         # Resolve full path to the .omp.json file
-        $PoshThemesRoot = Join-Path (Split-Path (Get-Command oh-my-posh).Source) '..\apps\oh-my-posh\current\themes'
-        $PoshThemesRoot = (Resolve-Path $PoshThemesRoot -ErrorAction SilentlyContinue).Path
-        if (-not $PoshThemesRoot) {
-            # Fallback: Scoop shim layout
-            $PoshThemesRoot = Join-Path $HOME 'scoop\apps\oh-my-posh\current\themes'
+        $PoshThemeFile = Join-Path $HOME ".config\emptyx\$PoshThemeName.omp.json"
+
+        # If it doesn't exist, ensure the directory exists and download it directly
+        if (-not (Test-Path -LiteralPath $PoshThemeFile)) {
+            $null = New-Item -ItemType Directory -Force -Path (Split-Path $PoshThemeFile)
+            $themeUrl = "https://raw.githubusercontent.com/JanDeDobbeleer/oh-my-posh/main/themes/$PoshThemeName.omp.json"
+            try { 
+                Invoke-WebRequest -Uri $themeUrl -OutFile $PoshThemeFile -TimeoutSec 5 -UseBasicParsing -ErrorAction Stop
+            } catch {
+                Write-Warning "Failed to download Oh My Posh theme from GitHub."
+            }
         }
 
-        $PoshThemeFile = Join-Path $PoshThemesRoot "$PoshThemeName.omp.json"
-        if (-not (Test-Path $PoshThemeFile)) {
-            # If the chosen theme file is missing, fall back to default
-            $PoshThemeFile = Join-Path $PoshThemesRoot "$PoshDefaultTheme.omp.json"
+        if (Test-Path -LiteralPath $PoshThemeFile) {
+            oh-my-posh init pwsh --config $PoshThemeFile | Invoke-Expression
         }
-
-        oh-my-posh init pwsh --config $PoshThemeFile | Invoke-Expression
     }
     else {
         Write-Verbose 'Oh My Posh not found in PATH. Skipping prompt customization.'
@@ -108,9 +112,22 @@ catch {
     Write-Verbose "OMP init error: $_"
 }
 
+# [4.5] SHELL HOOKS (Zoxide)
+# ------------------------------------------------------------------------------
+# Zoxide must be initialized after prompt customization (Oh My Posh)
+# to avoid having its prompt hook overwritten.
+try {
+    if (Get-Command zoxide -ErrorAction SilentlyContinue) {
+        zoxide init powershell | Out-String | Invoke-Expression
+    }
+}
+catch {
+    Write-Verbose "Zoxide init skipped: $_"
+}
+
 # [5] INTELLISENSE (PSReadLine)
 # ------------------------------------------------------------------------------
-if (Get-Module -Name PSReadLine -ListAvailable) {
+if (Get-Module -Name PSReadLine) {
     try {
         Set-PSReadLineOption -PredictionSource History
         Set-PSReadLineOption -PredictionViewStyle ListView
@@ -121,3 +138,7 @@ if (Get-Module -Name PSReadLine -ListAvailable) {
         Write-Verbose "Skipping PSReadLine setup: $_"
     }
 }
+
+# [6] Start
+# ------------------------------------------------------------------------------
+function Get-Cuaca { param([string]$City = 'kendari') curl.exe -s --max-time 5 "https://wttr.in/$City" }; Set-Alias -Name cuaca -Value Get-Cuaca
