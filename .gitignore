@@ -27,6 +27,7 @@ gampuans/
 .temp/
 temp/
 logs/
+artifacts/
 !.agent/temp/
 *.log
 *.tmp
