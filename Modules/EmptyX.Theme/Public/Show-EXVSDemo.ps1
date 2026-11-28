@@ -1,4 +1,4 @@
-function Show-EXVSDemo {
+﻿function Show-EXVSDemo {
     <#
     .SYNOPSIS
         Terminal Aesthetic Showcase – EmptyX Visual System (EXVS) v3.0.
@@ -131,7 +131,7 @@ function Show-EXVSDemo {
             "Modules" = @(
                 "EmptyX.Theme",
                 "EmptyX.Downloader",
-                "EmptyX.AgentSDK"
+                "EmptyX.Core"
             )
             "Config"  = @(
                 "profile.ps1",
@@ -152,10 +152,10 @@ function Show-EXVSDemo {
         Show-SectionHeader "Horizontal Bar Chart"
 
         Write-SereneChart -Title "Download Speed (Mbps)" -Values @{
-            "YouTube"   = 85
-            "TikTok"    = 62
-            "Instagram" = 48
-            "Cobalt"    = 71
+            "MissAV"      = 85
+            "LeakGallery" = 62
+            "Instagram"   = 48
+            "aria2c"      = 71
         }
 
         Show-Pause

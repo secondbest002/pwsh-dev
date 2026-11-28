@@ -1,4 +1,4 @@
-function Set-PoshTheme {
+﻿function Set-PoshTheme {
     <#
     .SYNOPSIS
     Interactively select and persist an Oh My Posh theme.
@@ -25,28 +25,47 @@ function Set-PoshTheme {
         [string]$ThemeName
     )
 
-    # ── Resolve Themes Root ──────────────────────────────────────────────
-    $ThemesRoot = Join-Path $HOME 'scoop\apps\oh-my-posh\current\themes'
-    if (-not (Test-Path $ThemesRoot)) {
-        # Try env var set by OMP installer
-        if ($env:POSH_THEMES_PATH -and (Test-Path $env:POSH_THEMES_PATH)) {
-            $ThemesRoot = $env:POSH_THEMES_PATH
-        }
-        else {
-            Write-Warning "Could not locate OMP themes directory."
-            return
-        }
-    }
+    # ── Setup Config Dir ─────────────────────────────────────────────────
+    $ConfigDir = Join-Path $HOME '.config\emptyx'
+    if (-not (Test-Path $ConfigDir)) { New-Item -Path $ConfigDir -ItemType Directory -Force | Out-Null }
 
     # ── Collect Available Themes ─────────────────────────────────────────
-    $ThemeFiles = Get-ChildItem -Path $ThemesRoot -Filter '*.omp.json' |
-    Sort-Object BaseName
-    if ($ThemeFiles.Count -eq 0) {
-        Write-Warning "No .omp.json files found in '$ThemesRoot'."
-        return
+    $ThemeNames = @()
+    $ThemesCache = Join-Path $ConfigDir 'available_themes.txt'
+    
+    # Try local paths first
+    $ThemesRoot = Join-Path $HOME 'scoop\apps\oh-my-posh\current\themes'
+    if ($env:POSH_THEMES_PATH -and (Test-Path $env:POSH_THEMES_PATH)) { $ThemesRoot = $env:POSH_THEMES_PATH }
+    elseif (Test-Path "$env:LOCALAPPDATA\Programs\oh-my-posh\themes") { $ThemesRoot = "$env:LOCALAPPDATA\Programs\oh-my-posh\themes" }
+    
+    if (Test-Path $ThemesRoot) {
+        $ThemeNames = Get-ChildItem -Path $ThemesRoot -Filter '*.omp.json' | Sort-Object BaseName | ForEach-Object { $_.BaseName -replace '\.omp$', '' }
     }
 
-    $ThemeNames = $ThemeFiles | ForEach-Object { $_.BaseName -replace '\.omp$', '' }
+    # Fallback to GitHub API (cached) if no local themes are found
+    if ($ThemeNames.Count -eq 0) {
+        if (Test-Path $ThemesCache) {
+            $ThemeNames = Get-Content $ThemesCache
+        }
+        else {
+            Write-Host "Fetching available Oh My Posh themes from GitHub..." -ForegroundColor Cyan
+            try {
+                $ApiResponse = Invoke-RestMethod -Uri "https://api.github.com/repos/JanDeDobbeleer/oh-my-posh/contents/themes" -TimeoutSec 5 -UseBasicParsing
+                $ThemeNames = $ApiResponse | Where-Object { $_.name -like '*.omp.json' } | ForEach-Object { $_.name -replace '\.omp\.json$', '' } | Sort-Object
+                if ($ThemeNames.Count -gt 0) {
+                    $ThemeNames | Out-File -FilePath $ThemesCache -Encoding UTF8
+                }
+            } catch {
+                Write-Warning "Failed to fetch themes from GitHub: $_"
+                return
+            }
+        }
+    }
+
+    if ($ThemeNames.Count -eq 0) {
+        Write-Warning "No themes found."
+        return
+    }
 
     # ── Select Theme ─────────────────────────────────────────────────────
     if (-not $ThemeName) {
@@ -67,24 +86,45 @@ function Set-PoshTheme {
         return
     }
 
-    # ── Validate ─────────────────────────────────────────────────────────
-    $ThemeFile = Join-Path $ThemesRoot "$ThemeName.omp.json"
-    if (-not (Test-Path $ThemeFile)) {
-        Write-Warning "Theme '$ThemeName' not found at '$ThemeFile'."
+    # ── Validate & Download ──────────────────────────────────────────────
+    if ($ThemeName -notmatch '^[a-zA-Z0-9._-]+$') {
+        Write-Warning "Invalid Oh My Posh theme name '$ThemeName'. Only letters, digits, '.', '_', and '-' are allowed."
         return
     }
 
-    # ── Persist ──────────────────────────────────────────────────────────
-    $ConfigDir = Join-Path $HOME '.config\emptyx'
-    if (-not (Test-Path $ConfigDir)) {
-        New-Item -Path $ConfigDir -ItemType Directory -Force | Out-Null
+    $ThemeFile = Join-Path $ConfigDir "$ThemeName.omp.json"
+    
+    if (-not (Test-Path -LiteralPath $ThemeFile)) {
+        if ($ThemesRoot -and (Test-Path -LiteralPath (Join-Path $ThemesRoot "$ThemeName.omp.json"))) {
+            Copy-Item -LiteralPath (Join-Path $ThemesRoot "$ThemeName.omp.json") -Destination $ThemeFile
+        } else {
+            Write-Host "Downloading theme '$ThemeName'..." -ForegroundColor Cyan
+            $themeUrl = "https://raw.githubusercontent.com/JanDeDobbeleer/oh-my-posh/main/themes/$ThemeName.omp.json"
+            try {
+                Invoke-WebRequest -Uri $themeUrl -OutFile $ThemeFile -TimeoutSec 5 -UseBasicParsing -ErrorAction Stop
+            } catch {
+                Write-Warning "Failed to download theme '$ThemeName' from GitHub: $_"
+                return
+            }
+        }
     }
-    $ConfigPath = Join-Path $ConfigDir 'posh-theme.json'
-    @{ theme = $ThemeName } | ConvertTo-Json | Set-Content -Path $ConfigPath -Encoding UTF8
 
-    # ── Apply Immediately ────────────────────────────────────────────────
+    # ── Persist ──────────────────────────────────────────────────────────
+    $ConfigPath = Join-Path $ConfigDir 'posh-theme.json'
+    @{ theme = $ThemeName } | ConvertTo-Json | Set-Content -LiteralPath $ConfigPath -Encoding UTF8
+
+    # ── Apply Immediately (Global Scope) ─────────────────────────────────
     try {
-        oh-my-posh init pwsh --config $ThemeFile | Invoke-Expression
+        $InitScript = (oh-my-posh init pwsh --config $ThemeFile | Out-String)
+        if (-not [string]::IsNullOrWhiteSpace($InitScript)) {
+            $PoshMod = New-Module -Name '__EmptyXPoshInit' -ScriptBlock ([scriptblock]::Create("$InitScript`nExport-ModuleMember -Function * -Alias * -Variable *"))
+            foreach ($entry in $PoshMod.ExportedFunctions.GetEnumerator()) {
+                Set-Item -Path "Function:\Global:$($entry.Key)" -Value $entry.Value.ScriptBlock -Force
+            }
+            foreach ($entry in $PoshMod.ExportedAliases.GetEnumerator()) {
+                Set-Alias -Name $entry.Key -Value $entry.Value.Definition -Scope Global -Force
+            }
+        }
         Write-Host "`n  ✅  Theme set to '$ThemeName' and saved.`n" -ForegroundColor Green
     }
     catch {

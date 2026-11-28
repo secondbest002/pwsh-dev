@@ -8,15 +8,35 @@ function Get-SerenePalette {
     Use Set-SerenePalette to change themes.
     #>
     [CmdletBinding()]
-    param()
-    
-    # 1. Check Cache (Optimization)
-    if ($Script:CachedPalette) {
-        return $Script:CachedPalette
-    }
+    param(
+        [Parameter()]
+        [switch]$Detailed
+    )
 
     $Theme = $Script:EXPaletteTheme
     if (-not $Theme) { $Theme = "Serene" }
+
+    if ($Detailed) {
+        if ($Script:CachedDetailedPalette) {
+            return $Script:CachedDetailedPalette
+        }
+        if ($Script:EXDetailedPaletteRegistry -and $Script:EXDetailedPaletteRegistry.ContainsKey($Theme)) {
+            $Script:CachedDetailedPalette = $Script:EXDetailedPaletteRegistry[$Theme]
+            return $Script:CachedDetailedPalette
+        }
+        return @{
+            name      = $Theme
+            primitive = (Get-SerenePalette)
+            semantic  = @{}
+            component = @{}
+            flat      = (Get-SerenePalette)
+        }
+    }
+    
+    # 1. Check Cache (Optimization - preserves ReferenceEquals invariant)
+    if ($Script:CachedPalette) {
+        return $Script:CachedPalette
+    }
     
     $Result = $null
     

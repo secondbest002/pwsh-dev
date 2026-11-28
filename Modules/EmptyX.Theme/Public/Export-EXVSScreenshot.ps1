@@ -40,6 +40,7 @@ function Export-EXVSScreenshot {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true, Position = 0)]
+        [ValidatePattern('\.(svg|html)$')]
         [string]$Path,
         
         [Parameter(Position = 1)]

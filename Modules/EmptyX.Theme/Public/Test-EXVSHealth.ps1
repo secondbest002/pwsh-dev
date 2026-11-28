@@ -36,7 +36,7 @@ function Test-EXVSHealth {
         
         # 2. Check Rich
         try {
-            $null = py -c "import rich" 2>&1
+            $null = python -c "import rich" 2>&1
             if ($LASTEXITCODE -eq 0) {
                 $Report.Rich = $true
                 Write-SereneLog -Message "Python 'rich' library found." -Style "Success" -Indent 1
@@ -45,7 +45,7 @@ function Test-EXVSHealth {
                 Write-SereneLog -Message "Python 'rich' library MISSING." -Style "Error" -Indent 1
                 if ($Fix) {
                     Write-SereneLog -Message "Attempting to install 'rich'..." -Style "Warning" -Indent 2
-                    pip install rich
+                    python -m pip install rich
                     if ($?) {
                         $Report.Rich = $true
                         Write-SereneLog -Message "Installed 'rich' successfully." -Style "Success" -Indent 2
@@ -87,7 +87,7 @@ function Test-EXVSHealth {
         $Report.Status = "Critical Failure"
     }
     
-    Write-SereneRule -Label "Diagnosis Complete" -Style "muted"
-    
+    Write-SereneRule -Label "Diagnosis Complete" -Style "muted" | Out-Host
+
     return [PSCustomObject]$Report
 }

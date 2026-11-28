@@ -1,4 +1,4 @@
-# ╔══════════════════════════════════════════════════════════════════════════════╗
+﻿# ╔══════════════════════════════════════════════════════════════════════════════╗
 # ║  Palettes.ps1 :: Theme Palette Registry for EmptyX                          ║
 # ║  Provides multiple color themes: Dracula, Nord, Catppuccin, Gruvbox, Serene  ║
 # ╚══════════════════════════════════════════════════════════════════════════════╝
@@ -8,119 +8,75 @@
 # ─────────────────────────────────────────────────────────────────────────────
 
 $Script:EXPaletteTheme = "Serene"
+$Script:EXPaletteRegistry = @{}
+$Script:EXDetailedPaletteRegistry = @{}
 
-$Script:EXPaletteRegistry = @{
-    
-    # Default: Serene (Calm/Peaceful)
-    Serene = @{
-        primary   = "#7c9cb4"    # Steel Blue
-        secondary = "#b8a9c9"    # Lavender Mist
-        accent    = "#88c0d0"    # Frost Cyan
-        success   = "#a3be8c"    # Sage Green
-        warning   = "#ebcb8b"    # Warm Sand
-        error     = "#bf616a"    # Dusty Rose
-        text      = "#d8dee9"    # Soft White
-        muted     = "#4c566a"    # Slate Grey
-    }
-    
-    # Dracula Theme (Popular dark theme)
-    Dracula = @{
-        primary   = "#bd93f9"    # Purple
-        secondary = "#ff79c6"    # Pink
-        accent    = "#8be9fd"    # Cyan
-        success   = "#50fa7b"    # Green
-        warning   = "#f1fa8c"    # Yellow
-        error     = "#ff5555"    # Red
-        text      = "#f8f8f2"    # Foreground
-        muted     = "#6272a4"    # Comment
-    }
-    
-    # Nord Theme (Arctic, bluish)
-    Nord = @{
-        primary   = "#5e81ac"    # Nord10 - Blue
-        secondary = "#b48ead"    # Nord15 - Purple
-        accent    = "#88c0d0"    # Nord8 - Frost
-        success   = "#a3be8c"    # Nord14 - Green
-        warning   = "#ebcb8b"    # Nord13 - Yellow
-        error     = "#bf616a"    # Nord11 - Red
-        text      = "#eceff4"    # Nord6 - Snow
-        muted     = "#4c566a"    # Nord3 - Dark
-    }
-    
-    # Catppuccin Mocha (Pastel dark theme)
-    Catppuccin = @{
-        primary   = "#cba6f7"    # Mauve
-        secondary = "#f5c2e7"    # Pink
-        accent    = "#89dceb"    # Sky
-        success   = "#a6e3a1"    # Green
-        warning   = "#f9e2af"    # Yellow
-        error     = "#f38ba8"    # Red
-        text      = "#cdd6f4"    # Text
-        muted     = "#6c7086"    # Overlay0
-    }
-    
-    # Gruvbox Dark (Retro, warm)
-    Gruvbox = @{
-        primary   = "#83a598"    # Aqua
-        secondary = "#d3869b"    # Purple
-        accent    = "#8ec07c"    # Aqua2
-        success   = "#b8bb26"    # Green
-        warning   = "#fabd2f"    # Yellow
-        error     = "#fb4934"    # Red
-        text      = "#ebdbb2"    # Foreground
-        muted     = "#928374"    # Gray
-    }
-    
-    # Tokyo Night (Modern, vibrant)
-    TokyoNight = @{
-        primary   = "#7aa2f7"    # Blue
-        secondary = "#bb9af7"    # Purple
-        accent    = "#7dcfff"    # Cyan
-        success   = "#9ece6a"    # Green
-        warning   = "#e0af68"    # Yellow
-        error     = "#f7768e"    # Red
-        text      = "#c0caf5"    # Foreground
-        muted     = "#565f89"    # Comment
-    }
-}
-
-# ─────────────────────────────────────────────────────────────────────────────
-# [2] PALETTE FUNCTIONS
-# ─────────────────────────────────────────────────────────────────────────────
-
-function Set-SerenePalette {
-    <#
-    .SYNOPSIS
-    Set the active color palette theme.
-    
-    .DESCRIPTION
-    Changes the active color palette for all EXVS renderings.
-    
-    .PARAMETER Theme
-    Theme name: Serene, Dracula, Nord, Catppuccin, Gruvbox, TokyoNight.
-    
-    .EXAMPLE
-    Set-SerenePalette -Theme "Dracula"
-    #>
-    [CmdletBinding(SupportsShouldProcess)]
-    param(
-        [Parameter(Mandatory = $true, Position = 0)]
-        [ValidateSet("Serene", "Dracula", "Nord", "Catppuccin", "Gruvbox", "TokyoNight")]
-        [string]$Theme
-    )
-    
-    if ($PSCmdlet.ShouldProcess($Theme, "Set EmptyX Color Palette")) {
-        $Script:EXPaletteTheme = $Theme
-        
-        # Persistence (if config engine available)
-        if (Get-Command -Name Set-EXConfig -ErrorAction SilentlyContinue) {
-            Set-EXConfig -Key "Theme.Palette.Theme" -Value $Theme
+$Script:EXTokensPath = Join-Path $PSScriptRoot "Tokens\themes.json"
+if (Test-Path -LiteralPath $Script:EXTokensPath) {
+    try {
+        $RawTokens = Get-Content -LiteralPath $Script:EXTokensPath -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable
+        if ($RawTokens -and $RawTokens.ContainsKey("themes")) {
+            foreach ($ThemeName in $RawTokens["themes"].Keys) {
+                $Entry = $RawTokens["themes"][$ThemeName]
+                $Prim = $Entry["primitive"]
+                $Sem = @{}
+                foreach ($SemKey in $Entry["semantic"].Keys) {
+                    $Ref = $Entry["semantic"][$SemKey]
+                    $Sem[$SemKey] = if ($Prim.ContainsKey($Ref)) { $Prim[$Ref] } else { $Ref }
+                }
+                $Comp = @{}
+                foreach ($CompKey in $Entry["component"].Keys) {
+                    $Ref = $Entry["component"][$CompKey]
+                    $Comp[$CompKey] = if ($Sem.ContainsKey($Ref)) { $Sem[$Ref] } elseif ($Prim.ContainsKey($Ref)) { $Prim[$Ref] } else { $Ref }
+                }
+                $Flat = @{
+                    primary   = $Sem["brand.primary"]
+                    secondary = $Sem["brand.secondary"]
+                    accent    = $Sem["brand.accent"]
+                    success   = $Sem["status.success"]
+                    warning   = $Sem["status.warning"]
+                    error     = $Sem["status.error"]
+                    text      = $Sem["fg.primary"]
+                    muted     = $Sem["fg.muted"]
+                }
+                if ($Sem.ContainsKey("bg.base")) {
+                    $Flat["background"] = $Sem["bg.base"]
+                }
+                $Script:EXPaletteRegistry[$ThemeName] = $Flat
+                $Script:EXDetailedPaletteRegistry[$ThemeName] = @{
+                    name        = $ThemeName
+                    description = $Entry["description"]
+                    primitive   = $Prim
+                    semantic    = $Sem
+                    component   = $Comp
+                    flat        = $Flat
+                }
+            }
         }
-        
-        $SuccessIcon = Get-EXGlyph "Success"
-        Write-SereneLog -Message "Color palette set to: $Theme" -Icon $SuccessIcon -Style "Success"
+    }
+    catch {
+        Write-Verbose "Failed to load EXVS tokens.json, using fallback: $_"
     }
 }
+
+if ($Script:EXPaletteRegistry.Count -eq 0) {
+    $Script:EXPaletteRegistry = @{
+        Serene = @{
+            primary   = "#7c9cb4"
+            secondary = "#b8a9c9"
+            accent    = "#88c0d0"
+            success   = "#a3be8c"
+            warning   = "#ebcb8b"
+            error     = "#bf616a"
+            text      = "#d8dee9"
+            muted     = "#4c566a"
+        }
+    }
+}
+
+# ─────────────────────────────────────────────────────────────────────────────
+# [2] PALETTE FUNCTIONS (Set-SerenePalette is defined in Public\Set-SerenePalette.ps1)
+# ─────────────────────────────────────────────────────────────────────────────
 
 function Get-SerenePaletteTheme {
     <#
@@ -153,10 +109,10 @@ function Get-SerenePaletteList {
 $_GetEXConfigCmd = Get-Command -Name Get-EXConfig -ErrorAction SilentlyContinue
 if ($null -ne $_GetEXConfigCmd) {
     try {
-        $SavedTheme = & $_GetEXConfigCmd -Key "Theme.Palette.Theme" -ErrorAction SilentlyContinue
+        $SavedTheme = & $_GetEXConfigCmd -Key "Theme.Palette" -ErrorAction SilentlyContinue
         if ($SavedTheme -in $Script:EXPaletteRegistry.Keys) {
             $Script:EXPaletteTheme = $SavedTheme
         }
     }
-    catch { }
+    catch { Write-Verbose "Saved theme lookup skipped: $_" }
 }

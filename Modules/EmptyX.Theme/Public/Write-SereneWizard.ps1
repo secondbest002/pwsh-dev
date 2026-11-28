@@ -1,4 +1,4 @@
-function Write-SereneWizard {
+﻿function Write-SereneWizard {
     <#
     .SYNOPSIS
     Runs a multi-step setup wizard with prompts.
@@ -19,6 +19,12 @@ function Write-SereneWizard {
     - default: default value
     - validate: (for input) validation type
     
+    .PARAMETER AllowBack
+    Enables stepping backward to the previous step ('<' on input steps; Esc/$null on interactive choice steps).
+
+    .PARAMETER ConfirmSummary
+    Displays a summary table of collected answers and asks for confirmation before returning.
+
     .EXAMPLE
     $result = Write-SereneWizard -Title "Project Setup" -Steps @(
         @{name="name"; message="Project name"; type="input"; validate="nonempty"},
@@ -34,7 +40,13 @@ function Write-SereneWizard {
         [string]$Title,
         
         [Parameter(Mandatory, Position = 1)]
-        [array]$Steps
+        [array]$Steps,
+
+        [Parameter()]
+        [switch]$AllowBack,
+
+        [Parameter()]
+        [switch]$ConfirmSummary
     )
     
     # Show wizard header
@@ -42,12 +54,27 @@ function Write-SereneWizard {
     Write-Host ""
     
     $Results = @{}
-    $StepNum = 0
+    $Idx = 0
+    $History = [System.Collections.Generic.Stack[int]]::new()
     
-    foreach ($Step in $Steps) {
-        $StepNum++
+    :wizardLoop while ($Idx -lt $Steps.Count) {
+        $Step = $Steps[$Idx]
+        if ($Step.when -is [scriptblock]) {
+            if (-not (& $Step.when $Results)) {
+                $Idx++
+                continue
+            }
+        }
+
+        $StepNum = $Idx + 1
         $StepName = $Step.name
-        $StepMessage = "[$StepNum/$($Steps.Count)] $($Step.message)"
+        $BackHint = if ($AllowBack -and $History.Count -gt 0) {
+            if ($Step.type -eq "input") { " ('<' back)" }
+            elseif ($Step.type -in @("select", "multiselect", "fuzzy")) { " (Esc back)" }
+            else { "" }
+        }
+        else { "" }
+        $StepMessage = "[$StepNum/$($Steps.Count)] $($Step.message)$BackHint"
         
         switch ($Step.type) {
             "input" {
@@ -55,7 +82,12 @@ function Write-SereneWizard {
                 if ($Step.default) { $Params["Default"] = $Step.default }
                 if ($Step.validate) { $Params["Validate"] = $Step.validate }
                 if ($Step.password) { $Params["Password"] = $true }
-                $Results[$StepName] = Read-SereneInput @Params
+                $Val = Read-SereneInput @Params
+                if ($AllowBack -and $History.Count -gt 0 -and $Val -eq "<") {
+                    $Idx = $History.Pop()
+                    continue wizardLoop
+                }
+                $Results[$StepName] = $Val
             }
             "confirm" {
                 $Default = if ($null -ne $Step.default) { $Step.default } else { $true }
@@ -64,11 +96,43 @@ function Write-SereneWizard {
             "select" {
                 $Params = @{ Message = $StepMessage; Choices = $Step.choices }
                 if ($Step.default) { $Params["Default"] = $Step.default }
-                $Results[$StepName] = Read-SereneChoice @Params
+                $Val = Read-SereneChoice @Params
+                if ($AllowBack -and $History.Count -gt 0 -and $null -eq $Val) {
+                    $Idx = $History.Pop()
+                    continue wizardLoop
+                }
+                $Results[$StepName] = $Val
+            }
+            "multiselect" {
+                $Params = @{ Message = $StepMessage; Choices = $Step.choices }
+                if ($Step.selected) { $Params["Selected"] = $Step.selected }
+                $Val = Read-SereneMultiSelect @Params
+                if ($AllowBack -and $History.Count -gt 0 -and $null -eq $Val) {
+                    $Idx = $History.Pop()
+                    continue wizardLoop
+                }
+                $Results[$StepName] = $Val
+            }
+            "fuzzy" {
+                $Val = Read-SereneFuzzySelect -Message $StepMessage -Choices $Step.choices
+                if ($AllowBack -and $History.Count -gt 0 -and $null -eq $Val) {
+                    $Idx = $History.Pop()
+                    continue wizardLoop
+                }
+                $Results[$StepName] = $Val
             }
         }
         
+        $History.Push($Idx)
+        $Idx++
         Write-Host ""
+    }
+
+    if ($ConfirmSummary -and $Results.Count -gt 0) {
+        Write-SereneTable -Title "$Title — Summary" -Data $Results
+        if (-not (Read-SereneConfirm -Message "Confirm these settings?" -Default $true)) {
+            return $null
+        }
     }
     
     # Show completion

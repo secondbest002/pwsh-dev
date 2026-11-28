@@ -1,4 +1,4 @@
-# ╔══════════════════════════════════════════════════════════════════════════════╗
+﻿# ╔══════════════════════════════════════════════════════════════════════════════╗
 # ║  EMPTYX THEME :: LOADER SCRIPT                                               ║
 # ║  v3.0.0 Refactored Structure                                                 ║
 # ╚══════════════════════════════════════════════════════════════════════════════╝
@@ -49,6 +49,8 @@ Write-Verbose "EmptyX.Theme Loaded Successfully."
 export-modulemember -function @(
     "Get-SerenePalette",
     "Invoke-EXVS",
+    "Start-EXVSWorker",
+    "Stop-EXVSWorker",
     "Get-EXVSVersion",
     "Get-EXVSThemes",
     "Write-SereneLog",
@@ -56,6 +58,12 @@ export-modulemember -function @(
     "Read-SereneInput",
     "Read-SereneConfirm",
     "Read-SereneChoice",
+    "Read-SereneMultiSelect",
+    "Read-SereneFuzzySelect",
+    "Invoke-SereneTask",
+    "Write-SereneTimeline",
+    "Write-SereneBadge",
+    "Write-SereneMarkdown",
     "Write-SereneDiff",
     "Write-SereneCompare",
     "Write-SereneLive",
@@ -64,6 +72,10 @@ export-modulemember -function @(
     "Write-SereneWizard",
     "Write-SereneReview",
     "Write-SereneTable",
+    "Write-SereneTree",
+    "Write-SereneSyntax",
+    "Write-SereneJson",
+    "Write-SereneColumns",
     "Write-SereneBox",
     "Write-SereneList",
     "Write-SereneHeader",
@@ -71,6 +83,7 @@ export-modulemember -function @(
     "Write-SereneChart",
     "Write-SereneBreakdown",
     "Write-SereneDashboard",
+    "Write-SereneSparkline",
     "Write-SereneSpinner",
     "Write-SereneProgress",
     "Export-EXVSScreenshot",
@@ -87,4 +100,4 @@ export-modulemember -function @(
     "Write-SereneSpace",
     "ConvertTo-RichSafeText",
     "Set-PoshTheme"
-) -alias @("Invoke-RichRender", "exvs")
+) -alias @("exvs")

@@ -54,20 +54,6 @@ function Read-SereneInput {
         $Payload["validate"] = $Validate
     }
     
-    # Capture output from Python
-    $Output = & python "$RichRenderPath" prompt (
-        [Convert]::ToBase64String(
-            [System.Text.Encoding]::UTF8.GetBytes(
-                ($Payload | ConvertTo-Json -Depth 5 -Compress)
-            )
-        )
-    )
-    
-    # Extract result from __EXVS_RESULT__ line
-    $ResultLine = $Output | Where-Object { $_ -match "^__EXVS_RESULT__:" }
-    if ($ResultLine) {
-        return ($ResultLine -replace "^__EXVS_RESULT__:", "")
-    }
-    
-    return $null
+    # Capture result from stdout while Rich prompt renders live to stderr (with active theme)
+    return Invoke-EXVSInteractive -Mode "prompt" -Payload $Payload
 }

@@ -35,20 +35,10 @@ function Read-SereneConfirm {
         default = $Default
     }
     
-    # Capture output from Python
-    $Output = & python "$RichRenderPath" confirm (
-        [Convert]::ToBase64String(
-            [System.Text.Encoding]::UTF8.GetBytes(
-                ($Payload | ConvertTo-Json -Depth 5 -Compress)
-            )
-        )
-    )
-    
-    # Extract result from __EXVS_RESULT__ line
-    $ResultLine = $Output | Where-Object { $_ -match "^__EXVS_RESULT__:" }
-    if ($ResultLine) {
-        $Value = ($ResultLine -replace "^__EXVS_RESULT__:", "").Trim()
-        return $Value -eq "True"
+    # Capture result from stdout while Rich prompt renders live to stderr (with active theme)
+    $Value = Invoke-EXVSInteractive -Mode "confirm" -Payload $Payload
+    if ($null -ne $Value) {
+        return $Value.Trim() -eq "True"
     }
     
     return $false

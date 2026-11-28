@@ -1,4 +1,4 @@
-function Get-EXVSVersion {
+﻿function Get-EXVSVersion {
     <#
     .SYNOPSIS
     Returns EXVS version information.
@@ -37,8 +37,8 @@ function Get-EXVSVersion {
             "Animation: Spinner, Progress"
             "Export: Screenshot (SVG/HTML)"
         )
-        Themes         = @("Serene", "Nord", "Dracula", "Monokai")
-        TotalFunctions = 26
+        Themes         = @("Serene", "Dracula", "Nord", "Catppuccin", "Gruvbox", "TokyoNight", "CyberArctic")
+        TotalFunctions = 41
     }
     
     if ($Detailed) {

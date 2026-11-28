@@ -17,7 +17,7 @@ Show-SereneDemo
 ### Apply a Palette
 Switch the current session's color scheme.
 ```powershell
-Set-SerenePalette -Name "Cyberpunk"  # Switch to high-contrast neon
+Set-SerenePalette -Name "CyberArctic"  # Switch to high-contrast cyber theme
 Set-SerenePalette -Name "Serene"     # Switch back to default calm pastel
 ```
 

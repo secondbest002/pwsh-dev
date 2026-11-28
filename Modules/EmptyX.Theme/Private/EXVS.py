@@ -1,8 +1,10 @@
+import os
 import sys
 import json
 import base64
 import argparse
 import traceback
+from pathlib import Path
 from typing import Dict, Any, Optional, Callable, Union, List
 
 from rich.console import Console, Group
@@ -23,6 +25,11 @@ from rich.markup import escape
 from rich import box
 import re
 
+try:
+    import exvs_tokens as _exvs_tokens
+except ImportError:
+    _exvs_tokens = None
+
 # =============================================================================
 # EXVS (EmptyX Visual System) v3.0
 # A comprehensive terminal UI framework for PowerShell
@@ -34,10 +41,11 @@ __description__ = "Smart CLI rendering engine with analytics, dashboards, and in
 
 # Force UTF-8 environment for Windows (Safe)
 if sys.platform == "win32":
-    try:
-        sys.stdout.reconfigure(encoding='utf-8')
-    except:
-        pass
+    for _stream_name, _errs in (("stdin", "strict"), ("stdout", "replace"), ("stderr", "replace")):
+        try:
+            getattr(sys, _stream_name).reconfigure(encoding="utf-8", errors=_errs)
+        except Exception:
+            pass
 
 # =============================================================================
 # THEME PALETTES REGISTRY
@@ -45,7 +53,7 @@ if sys.platform == "win32":
 
 THEME_PALETTES: Dict[str, Dict[str, str]] = {
     "serene": {
-        "primary": "#7c9cb4",    # Steel Blue
+        "primary": "#7c9cb4",    # Steel Blue (emergency fallback when exvs_tokens unavailable)
         "secondary": "#b8a9c9",  # Lavender Mist
         "accent": "#88c0d0",     # Frost Cyan
         "success": "#a3be8c",    # Sage Green
@@ -54,37 +62,11 @@ THEME_PALETTES: Dict[str, Dict[str, str]] = {
         "text": "#d8dee9",       # Soft White
         "muted": "#4c566a",      # Slate Grey
     },
-    "nord": {
-        "primary": "#5e81ac",
-        "secondary": "#b48ead",
-        "accent": "#88c0d0",
-        "success": "#a3be8c",
-        "warning": "#ebcb8b",
-        "error": "#bf616a",
-        "text": "#eceff4",
-        "muted": "#4c566a",
-    },
-    "dracula": {
-        "primary": "#bd93f9",
-        "secondary": "#ff79c6",
-        "accent": "#8be9fd",
-        "success": "#50fa7b",
-        "warning": "#f1fa8c",
-        "error": "#ff5555",
-        "text": "#f8f8f2",
-        "muted": "#6272a4",
-    },
-    "monokai": {
-        "primary": "#66d9ef",
-        "secondary": "#ae81ff",
-        "accent": "#a6e22e",
-        "success": "#a6e22e",
-        "warning": "#e6db74",
-        "error": "#f92672",
-        "text": "#f8f8f2",
-        "muted": "#75715e",
-    },
 }
+
+if _exvs_tokens is not None:
+    for _tname in _exvs_tokens.list_themes():
+        THEME_PALETTES[_tname.lower()] = _exvs_tokens.resolve_flat_palette(_tname)
 
 # =============================================================================
 # RENDER REGISTRY (Plugin System)
@@ -195,6 +177,7 @@ class EXVS:
         """
         self.theme_data: Dict[str, str] = theme_data or {}
         self.console: Console = self._setup_console()
+        self.prompt_console: Console = self._setup_console(stderr=True)
     
     @classmethod
     def get_version(cls) -> str:
@@ -253,7 +236,7 @@ class EXVS:
         
         return color_aliases.get(color, "text")
 
-    def _setup_console(self):
+    def _setup_console(self, stderr: bool = False):
         # Serene/Calm Palette (replacing Dracula)
         primary = self.theme_data.get("primary", "#7c9cb4")    # Steel Blue
         muted = self.theme_data.get("muted", "#4c566a")        # Slate Grey
@@ -276,10 +259,18 @@ class EXVS:
             "bar.pulse": self.theme_data.get("secondary", "#b8a9c9"),
         })
         
+        no_color = bool(os.environ.get("NO_COLOR"))
+        force_color = os.environ.get("EXVS_FORCE_COLOR") == "1"
+        stream = sys.stderr if stderr else sys.stdout
+        is_tty = bool(getattr(stream, "isatty", lambda: False)())
+        use_terminal = force_color or (is_tty and not no_color)
+
         return Console(
-            force_terminal=True, 
-            color_system="truecolor", 
-            safe_box=False,
+            force_terminal=use_terminal,
+            no_color=no_color,
+            color_system=None if no_color else ("truecolor" if use_terminal else "auto"),
+            safe_box=not use_terminal,
+            stderr=stderr,
             theme=custom_theme
         )
 
@@ -324,7 +315,7 @@ class EXVS:
                 try:
                     json.loads(data)
                     return "syntax_json"
-                except:
+                except (json.JSONDecodeError, TypeError, ValueError):
                     pass
             if "\n" in data or len(data) > 100:
                 return "panel" # Markdown/Text
@@ -333,7 +324,11 @@ class EXVS:
 
     def render(self, data, mode=None):
         renderer_name = self.resolve_renderer(data, mode)
-        handler = getattr(self, f"handle_{renderer_name}", self.handle_fallback)
+        custom = _CUSTOM_HANDLERS.get(renderer_name)
+        if custom is not None:
+            handler = lambda payload: custom(self, payload)
+        else:
+            handler = getattr(self, f"handle_{renderer_name}", self.handle_fallback)
         try:
             handler(data)
         except Exception as e:
@@ -417,21 +412,21 @@ class EXVS:
                 styled_message,
                 default=default if default else None,
                 password=password,
-                console=self.console
+                console=self.prompt_console
             )
             
             # Validation
             if validate == "nonempty" and not result.strip():
-                self.console.print("[warning]󰀦 Input cannot be empty. Please try again.[/warning]")
+                self.prompt_console.print("[warning]󰀦 Input cannot be empty. Please try again.[/warning]")
                 continue
             elif validate == "email" and "@" not in result:
-                self.console.print("[warning]󰀦 Please enter a valid email address.[/warning]")
+                self.prompt_console.print("[warning]󰀦 Please enter a valid email address.[/warning]")
                 continue
             elif validate == "number":
                 try:
                     float(result)
                 except ValueError:
-                    self.console.print("[warning]󰀦 Please enter a valid number.[/warning]")
+                    self.prompt_console.print("[warning]󰀦 Please enter a valid number.[/warning]")
                     continue
             
             break
@@ -469,7 +464,7 @@ class EXVS:
         result = Confirm.ask(
             styled_message,
             default=default,
-            console=self.console
+            console=self.prompt_console
         )
         
         # Output result for PowerShell to capture
@@ -515,14 +510,14 @@ class EXVS:
         
         # Display choices as a mini table
         icon = "󰒉"  # Menu icon
-        self.console.print(f"[accent]{icon}[/accent] [text]{message}[/text]")
-        self.console.print()
+        self.prompt_console.print(f"[accent]{icon}[/accent] [text]{message}[/text]")
+        self.prompt_console.print()
         
         for num, label, value in choices:
             marker = "[success]󰄬[/success]" if value == default else "[muted]󰄱[/muted]"
-            self.console.print(f"  {marker} [accent]{num}[/accent] [text]{label}[/text]")
+            self.prompt_console.print(f"  {marker} [accent]{num}[/accent] [text]{label}[/text]")
         
-        self.console.print()
+        self.prompt_console.print()
         
         # Build valid choices list
         valid_keys = [c[0] for c in choices]
@@ -539,21 +534,216 @@ class EXVS:
             selection = Prompt.ask(
                 "[muted]Enter number[/muted]",
                 default=default_key,
-                console=self.console
+                console=self.prompt_console
             )
             
             if selection in valid_keys:
                 result = choice_map[selection]
                 break
             else:
-                self.console.print(f"[warning]󰀦 Please enter a number between 1 and {len(choices)}[/warning]")
+                self.prompt_console.print(f"[warning]󰀦 Please enter a number between 1 and {len(choices)}[/warning]")
         
         # Show confirmation
-        self.console.print(f"[success]󰄬 Selected:[/success] [text]{result}[/text]")
+        self.prompt_console.print(f"[success]󰄬 Selected:[/success] [text]{result}[/text]")
         
         # Output result for PowerShell to capture
         print(f"__EXVS_RESULT__:{result}")
         return result
+
+    @staticmethod
+    def _read_key_event(key_reader=None) -> str:
+        """Read a normalized key event ('UP','DOWN','SPACE','ENTER','ESC','BACKSPACE','CHAR:<c>')."""
+        if key_reader is not None:
+            return key_reader()
+        if sys.platform == "win32":
+            import msvcrt
+            ch = msvcrt.getwch()
+            if ch in ("\x00", "\xe0"):
+                ext = msvcrt.getwch()
+                return {"H": "UP", "P": "DOWN", "K": "LEFT", "M": "RIGHT"}.get(ext, "")
+            if ch == "\r":
+                return "ENTER"
+            if ch == "\x1b":
+                return "ESC"
+            if ch == " ":
+                return "SPACE"
+            if ch == "\x08":
+                return "BACKSPACE"
+            return f"CHAR:{ch}"
+        line = sys.stdin.readline()
+        return "ENTER" if not line else f"CHAR:{line.strip()}"
+
+    def handle_multiselect(self, data, key_reader=None):
+        """Interactive checkbox multi-select (UP/DOWN, Space toggle, 'a' all, Enter confirm, Esc cancel)."""
+        if isinstance(data, str):
+            data = {"message": data, "choices": []}
+        message = data.get("message", "Select items")
+        raw_choices = data.get("choices", [])
+        preselected = set(data.get("selected", []))
+
+        items = []
+        for c in raw_choices:
+            if isinstance(c, dict):
+                label = str(c.get("label", c.get("value", "")))
+                value = str(c.get("value", label))
+            else:
+                label = str(c)
+                value = str(c)
+            items.append((label, value))
+
+        if not items:
+            print("__EXVS_RESULT_JSON__:[]")
+            return []
+
+        selected = {i for i, (_, val) in enumerate(items) if val in preselected}
+        cursor = 0
+
+        def render_state():
+            lines = [f"[accent]󰒉[/accent] [text]{message}[/text] [muted](↑/↓ move · Space toggle · a all · Enter ok · Esc cancel)[/muted]"]
+            for idx, (label, _) in enumerate(items):
+                pointer = "[accent]❯[/accent]" if idx == cursor else " "
+                box_glyph = "[success]󰄬[/success]" if idx in selected else "[muted]󰄱[/muted]"
+                lines.append(f" {pointer} {box_glyph} [text]{label}[/text]")
+            return "\n".join(lines)
+
+        def step(ev):
+            nonlocal cursor, selected
+            if ev == "UP":
+                cursor = (cursor - 1) % len(items)
+            elif ev == "DOWN":
+                cursor = (cursor + 1) % len(items)
+            elif ev == "SPACE":
+                if cursor in selected:
+                    selected.remove(cursor)
+                else:
+                    selected.add(cursor)
+            elif ev.lower() == "char:a":
+                if len(selected) == len(items):
+                    selected.clear()
+                else:
+                    selected = set(range(len(items)))
+            elif ev == "ENTER":
+                result = [items[i][1] for i in sorted(selected)]
+                print(f"__EXVS_RESULT_JSON__:{json.dumps(result)}")
+                return True, result
+            elif ev == "ESC":
+                print("__EXVS_RESULT_JSON__:null")
+                return True, None
+            return False, None
+
+        if key_reader is not None:
+            while True:
+                done, val = step(self._read_key_event(key_reader))
+                if done:
+                    return val
+
+        from rich.live import Live
+        with Live(Text.from_markup(render_state()), console=self.prompt_console, transient=True, refresh_per_second=12) as live:
+            while True:
+                done, val = step(self._read_key_event())
+                if done:
+                    return val
+                live.update(Text.from_markup(render_state()))
+
+    def handle_fuzzy_select(self, data, key_reader=None):
+        """Interactive live-filter fuzzy/substring selector (type to filter, UP/DOWN, Enter, Esc)."""
+        if isinstance(data, str):
+            data = {"message": data, "choices": []}
+        message = data.get("message", "Filter & select")
+        raw_choices = data.get("choices", [])
+        items = []
+        for c in raw_choices:
+            if isinstance(c, dict):
+                label = str(c.get("label", c.get("value", "")))
+                value = str(c.get("value", label))
+            else:
+                label = str(c)
+                value = str(c)
+            items.append((label, value))
+
+        if not items:
+            print("__EXVS_RESULT__:")
+            return None
+
+        query = ""
+        cursor = 0
+
+        def filtered_items():
+            q = query.lower()
+            if not q:
+                return items
+            return [it for it in items if q in it[0].lower() or q in it[1].lower()]
+
+        def render_state():
+            cur_list = filtered_items()
+            lines = [
+                f"[accent]󰍉[/accent] [text]{message}[/text] [muted](type to filter · ↑/↓ move · Enter ok · Esc cancel)[/muted]",
+                f"  [primary]Filter:[/primary] [text]{query}[/text][accent]_[/accent]",
+            ]
+            if not cur_list:
+                lines.append("  [muted](no matches)[/muted]")
+            else:
+                for idx, (label, _) in enumerate(cur_list[:15]):
+                    pointer = "[accent]❯[/accent]" if idx == cursor else " "
+                    lines.append(f" {pointer} [text]{label}[/text]")
+            return "\n".join(lines)
+
+        def step(ev):
+            nonlocal query, cursor
+            cur_list = filtered_items()
+            if ev == "UP" and cur_list:
+                cursor = (cursor - 1) % len(cur_list)
+            elif ev == "DOWN" and cur_list:
+                cursor = (cursor + 1) % len(cur_list)
+            elif ev == "BACKSPACE":
+                query = query[:-1]
+                cursor = 0
+            elif ev.startswith("CHAR:"):
+                ch = ev[5:]
+                if ch.isprintable():
+                    query += ch
+                    cursor = 0
+            elif ev == "ENTER":
+                if cur_list:
+                    val = cur_list[min(cursor, len(cur_list) - 1)][1]
+                    print(f"__EXVS_RESULT__:{val}")
+                    return True, val
+                return True, None
+            elif ev == "ESC":
+                return True, None
+            return False, None
+
+        if key_reader is not None:
+            while True:
+                done, val = step(self._read_key_event(key_reader))
+                if done:
+                    return val
+
+        from rich.live import Live
+        with Live(Text.from_markup(render_state()), console=self.prompt_console, transient=True, refresh_per_second=12) as live:
+            while True:
+                done, val = step(self._read_key_event())
+                if done:
+                    return val
+                live.update(Text.from_markup(render_state()))
+
+    def handle_markdown(self, data):
+        """Dedicated Markdown renderer with syntax highlighting and optional pager."""
+        if isinstance(data, str):
+            data = {"content": data}
+        content = data.get("content", "")
+        code_theme = data.get("code_theme", "nord")
+        use_pager = bool(data.get("pager", False))
+        md = Markdown(content, code_theme=code_theme)
+        title = data.get("title")
+        renderable = self._wrap_in_panel(md, {"title": title, "box": data.get("box", "ROUNDED"), "_return": True}) if title else md
+        if data.get("_return"):
+            return renderable
+        if use_pager:
+            with self.console.pager(styles=not self.console.no_color):
+                self.console.print(renderable)
+        else:
+            self.console.print(renderable)
     
     # --- PHASE 3: DIFF & REVIEW ---
     
@@ -689,7 +879,11 @@ class EXVS:
             mode = self.resolve_renderer(content)
         
         # Get the handler and render content
-        handler = getattr(self, f"handle_{mode}", self.handle_fallback)
+        custom = _CUSTOM_HANDLERS.get(mode)
+        if custom is not None:
+            handler = lambda payload: custom(self, payload)
+        else:
+            handler = getattr(self, f"handle_{mode}", self.handle_fallback)
         
         # Set _return flag to get renderable instead of printing
         if isinstance(content, dict):
@@ -698,9 +892,9 @@ class EXVS:
         try:
             renderable = handler(content)
             if not renderable:
-                renderable = Text("[muted]No content to display[/muted]")
+                renderable = Text.from_markup("[muted]No content to display[/muted]")
         except Exception as e:
-            renderable = Text(f"[error]Error: {e}[/error]")
+            renderable = Text.from_markup(f"[error]Error: {escape(str(e))}[/error]")
         
         # Use Live context for refresh
         with Live(renderable, console=self.console, refresh_per_second=refresh_rate, transient=False) as live:
@@ -940,11 +1134,11 @@ class EXVS:
                 return "󰌞", "accent"
             # Web
             if label_lower.endswith('.html') or label_lower.endswith('.htm'):
-                return " HTML", "secondary"
+                return "󰌝", "secondary"
             if label_lower.endswith('.css'):
-                return " B", "accent"
+                return "󰌜", "accent"
             if label_lower.endswith('.scss') or label_lower.endswith('.sass'):
-                return "SS", "secondary"
+                return "󰌜", "secondary"
             # Data
             if label_lower.endswith('.json'):
                 return "󰘦", "warning"
@@ -1072,8 +1266,8 @@ class EXVS:
             "bash": "󰆍",
             "json": "󰘦",
             "yaml": "󰠅",
-            "html": " HTML",
-            "css": " B",
+            "html": "󰌝",
+            "css": "󰌜",
             "sql": "󰆼",
             "rust": "󱘗",
             "go": "󰟓",
@@ -1086,9 +1280,9 @@ class EXVS:
             code, 
             lexer, 
             theme=theme, 
-            line_numbers=True,
-            line_range=data.get("line_range"),
-            word_wrap=data.get("word_wrap", False),
+            line_numbers=data.get("line_numbers", True) if isinstance(data, dict) else True,
+            line_range=data.get("line_range") if isinstance(data, dict) else None,
+            word_wrap=data.get("word_wrap", False) if isinstance(data, dict) else False,
             background_color=None  # Use theme default
         )
         
@@ -1162,6 +1356,8 @@ class EXVS:
                 renderables.append(styled)
         
         cols = Columns(renderables, expand=True, equal=True, padding=(0, 2))
+        if isinstance(data, dict) and data.get("title"):
+            return self._wrap_in_panel(cols, data)
         return cols if isinstance(data, dict) and data.get("_return") else self.console.print(cols)
 
     def handle_text(self, data):
@@ -1341,7 +1537,7 @@ class EXVS:
                 if rendered:
                     renderables.append(rendered)
             except Exception as e:
-                renderables.append(Panel(f"[error]Widget Error: {e}[/error]", border_style="error"))
+                renderables.append(Panel(f"[error]Widget Error: {escape(str(e))}[/error]", border_style="error"))
 
         # Compose based on layout
         if layout_mode == "horizontal" and len(renderables) <= 3:
@@ -1505,6 +1701,9 @@ class EXVS:
         
         # Export to file
         try:
+            parent_dir = Path(path).parent
+            if str(parent_dir):
+                parent_dir.mkdir(parents=True, exist_ok=True)
             if is_svg:
                 export_console.save_svg(path, title=title)
             else:
@@ -1512,9 +1711,9 @@ class EXVS:
             
             # Confirm export
             icon = "󰄬"
-            self.console.print(f"[success]{icon}[/success] [text]Exported to:[/text] [accent]{path}[/accent]")
+            self.console.print(f"[success]{icon}[/success] [text]Exported to:[/text] [accent]{escape(str(path))}[/accent]")
         except Exception as e:
-            self.console.print(f"[error]󰅚 Export failed:[/error] {e}")
+            self.console.print(f"[error]󰅚 Export failed:[/error] {escape(str(e))}")
 
     def handle_fallback(self, data):
         """
@@ -1554,31 +1753,150 @@ class EXVS:
             preview = str(data)[:200]
             if len(str(data)) > 200:
                 preview += "..."
-            self.console.print(f"[dim]{preview}[/dim]")
+            self.console.print(f"[dim]{escape(preview)}[/dim]")
         
         return None
 
+def _run_worker_loop():
+    """Persistent NDJSON worker loop for low-latency repeated Invoke-EXVS calls."""
+    cached_exvs = None
+    cached_theme = None
+    for raw_line in sys.stdin:
+        line = raw_line.lstrip("\ufeff").strip()
+        if not line:
+            continue
+        try:
+            msg = json.loads(line)
+        except Exception as exc:
+            sys.stderr.write(f"EXVS Worker JSON Error: {exc}\n")
+            sys.stderr.flush()
+            continue
+
+        if isinstance(msg, dict) and msg.get("cmd") == "shutdown":
+            break
+
+        req_id = msg.get("id", 0) if isinstance(msg, dict) else 0
+        theme_cfg = msg.get("theme", {}) if isinstance(msg, dict) else {}
+        payload = msg.get("data") if isinstance(msg, dict) else msg
+        mode = msg.get("mode") if isinstance(msg, dict) else None
+        if mode == "smart":
+            mode = None
+
+        if cached_exvs is None or theme_cfg != cached_theme:
+            cached_exvs = EXVS(theme_cfg)
+            cached_theme = theme_cfg
+
+        try:
+            cached_exvs.render(payload, mode=mode)
+        except Exception as exc:
+            cached_exvs.console.print(f"[error]Worker Render Error:[/error] {escape(str(exc))}")
+        finally:
+            sys.stdout.write(f"__EXVS_DONE__:{req_id}\n")
+            sys.stdout.flush()
+
+
+def _run_live_stream_loop(refresh_rate: int = 4):
+    """Stream NDJSON frames from stdin into a single in-place Rich Live context."""
+    from rich.live import Live
+
+    exvs = None
+    cached_theme = None
+    live = None
+    try:
+        for raw_line in sys.stdin:
+            line = raw_line.lstrip("\ufeff").strip()
+            if not line:
+                continue
+            try:
+                msg = json.loads(line)
+            except Exception:
+                continue
+            if isinstance(msg, dict) and msg.get("cmd") == "stop":
+                break
+            theme_cfg = msg.get("theme", {}) if isinstance(msg, dict) else {}
+            payload = msg.get("data", msg) if isinstance(msg, dict) else msg
+            mode = msg.get("mode", "auto") if isinstance(msg, dict) else "auto"
+            if exvs is None or theme_cfg != cached_theme:
+                exvs = EXVS(theme_cfg)
+                cached_theme = theme_cfg
+            if mode in (None, "auto", "smart"):
+                mode = exvs.resolve_renderer(payload)
+            custom = _CUSTOM_HANDLERS.get(mode)
+            handler = (lambda p: custom(exvs, p)) if custom is not None else getattr(exvs, f"handle_{mode}", exvs.handle_fallback)
+            if isinstance(payload, dict):
+                payload["_return"] = True
+            try:
+                renderable = handler(payload)
+                if live is None:
+                    live = Live(
+                        renderable if renderable is not None else Text(""),
+                        console=exvs.console,
+                        refresh_per_second=max(1, refresh_rate),
+                        transient=False,
+                    )
+                    live.start()
+                elif renderable is not None:
+                    live.update(renderable)
+            except Exception as exc:
+                if live is None:
+                    live = Live(
+                        Text(""),
+                        console=exvs.console,
+                        refresh_per_second=max(1, refresh_rate),
+                        transient=False,
+                    )
+                    live.start()
+                live.update(Text(f"Live stream error: {exc}"))
+    finally:
+        if live is not None:
+            live.stop()
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", nargs="?", help="Render mode (optional check)")
-    parser.add_argument("payload", help="Base64 encoded JSON data")
+    parser.add_argument("mode", nargs="?", default="smart", help="Render mode (optional check)")
+    parser.add_argument("payload", nargs="?", default=None, help="Base64 or JSON payload (or '-' for stdin)")
+    parser.add_argument("--stdin", action="store_true", help="Read UTF-8 JSON envelope from stdin")
+    parser.add_argument("--payload-file", dest="payload_file", default=None, help="Path to UTF-8 JSON envelope file")
+    parser.add_argument("--worker", action="store_true", help="Run persistent NDJSON worker daemon over stdin/stdout")
+    parser.add_argument("--live-stream", dest="live_stream", action="store_true", help="Stream NDJSON frames into Rich Live")
+    parser.add_argument("--refresh-rate", dest="refresh_rate", type=int, default=4, help="Refresh rate for --live-stream")
     args = parser.parse_args()
+
+    if args.worker:
+        _run_worker_loop()
+        return
+
+    if args.live_stream:
+        _run_live_stream_loop(refresh_rate=args.refresh_rate)
+        return
     
-    temp_console = Console()
+    temp_console = Console(stderr=True, no_color=bool(os.environ.get("NO_COLOR")))
     
     try:
-        if args.payload:
+        if args.payload_file:
+            with open(args.payload_file, "r", encoding="utf-8-sig") as f:
+                raw_text = f.read().strip()
+            if not raw_text:
+                raise ValueError("Payload file is empty.")
+            raw_data = json.loads(raw_text)
+        elif args.stdin or args.payload == "-":
+            raw_text = sys.stdin.buffer.read().decode("utf-8-sig").strip()
+            if not raw_text:
+                raise ValueError("Stdin payload is empty.")
+            raw_data = json.loads(raw_text)
+        elif args.payload:
             if args.payload.startswith("{") or args.payload.startswith("["):
-                 raw_data = json.loads(args.payload)
+                raw_data = json.loads(args.payload)
             else:
-                 decoded_bytes = base64.b64decode(args.payload)
-                 raw_data = json.loads(decoded_bytes.decode('utf-8'))
+                decoded_bytes = base64.b64decode(args.payload)
+                raw_data = json.loads(decoded_bytes.decode('utf-8'))
         else:
             raw_data = {}
             
     except Exception as e:
-        temp_console.print(f"[bold red]EXVS Init Error:[/bold red] {e}")
-        return
+        temp_console.print(f"[bold red]EXVS Init Error:[/bold red] {escape(str(e))}")
+        sys.exit(1)
 
     # [Smart Envelope Unleashing]
     if isinstance(raw_data, dict) and "data" in raw_data and "theme" in raw_data:

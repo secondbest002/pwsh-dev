@@ -21,6 +21,8 @@
         # Core Bridging
         'Get-SerenePalette',
         'Invoke-EXVS',
+        'Start-EXVSWorker',
+        'Stop-EXVSWorker',
         
         # Architecture (Phase 6 - EXVS 3.0)
         'Get-EXVSVersion',
@@ -34,11 +36,21 @@
         'Write-SereneList',
         'Write-SereneTable',
         'Write-SereneModelTable',
+        'Write-SereneTree',
+        'Write-SereneSyntax',
+        'Write-SereneJson',
+        'Write-SereneColumns',
+        'Write-SereneTimeline',
+        'Write-SereneBadge',
+        'Write-SereneMarkdown',
         
-        # Interactive Functions (Phase 2 - EXVS 3.0)
+        # Interactive Functions (Phase 2 - EXVS 3.0 / 4.0)
         'Read-SereneInput',
         'Read-SereneConfirm',
         'Read-SereneChoice',
+        'Read-SereneMultiSelect',
+        'Read-SereneFuzzySelect',
+        'Invoke-SereneTask',
         
         # Diff & Review (Phase 3 - EXVS 3.0)
         'Write-SereneDiff',
@@ -57,6 +69,7 @@
         'Write-SereneChart',
         'Write-SereneBreakdown',
         'Write-SereneDashboard',
+        'Write-SereneSparkline',
 
         # Glyph System (Phase 3)
         'Get-EXGlyph',
@@ -88,7 +101,6 @@
     )
     
     AliasesToExport   = @(
-        'Invoke-RichRender',
         'exvs'
     )
 }

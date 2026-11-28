@@ -10,12 +10,19 @@ function Get-EXVSThemes {
     Get-EXVSThemes
     #>
     [CmdletBinding()]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification = 'Preserves existing EXVS 3.0 public cmdlet name.')]
     param()
+
+    if ($Script:EXDetailedPaletteRegistry -and $Script:EXDetailedPaletteRegistry.Count -gt 0) {
+        return $Script:EXDetailedPaletteRegistry.Keys | Sort-Object | ForEach-Object {
+            [PSCustomObject]@{
+                Name        = $_
+                Description = $Script:EXDetailedPaletteRegistry[$_].description
+            }
+        }
+    }
     
     return @(
         [PSCustomObject]@{ Name = "Serene"; Description = "Calm blues and greens (default)" }
-        [PSCustomObject]@{ Name = "Nord"; Description = "Arctic, north-bluish color palette" }
-        [PSCustomObject]@{ Name = "Dracula"; Description = "Dark purple theme" }
-        [PSCustomObject]@{ Name = "Monokai"; Description = "Classic code editor theme" }
     )
 }
