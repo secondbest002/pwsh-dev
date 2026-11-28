@@ -5,7 +5,14 @@
 
 # Script-scope state
 $Script:EXConfigCache = $null
-$Script:EXConfigPath = "$HOME\.emptyx\config.json"
+# Resolve the EmptyX data root reliably (avoids $HOME mismatch on
+# shared / folder-redirected Windows machines)
+$Script:EXDataRoot = if ($PROFILE) {
+    Join-Path (Split-Path $PROFILE -Parent) '.emptyx'
+} else {
+    Join-Path $HOME '.emptyx'
+}
+$Script:EXConfigPath = Join-Path $Script:EXDataRoot 'config.json'
 $Script:EXConfigInitialized = $false
 
 function Get-EXConfigPath {
@@ -201,12 +208,12 @@ function Get-DefaultConfig {
         Logging = [PSCustomObject]@{
             Enabled   = $true
             Level     = "Info"  # Debug, Info, Warn, Error, Fatal
-            FilePath  = "$HOME\.emptyx\logs\emptyx.log"
+            FilePath  = (Join-Path $Script:EXDataRoot 'logs\emptyx.log')
             Rotate    = $true
             MaxSizeMB = 5
         }
         Media   = [PSCustomObject]@{
-            DefaultPath  = "$HOME\Downloads\EmptyX"
+            DefaultPath  = "$HOME\Downloads\EmptyX"  # Downloads is always relative to actual user profile
             Quality      = "best"
             ExtractAudio = $false
             CookiesFrom  = "firefox"

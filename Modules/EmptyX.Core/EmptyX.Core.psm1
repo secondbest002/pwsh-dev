@@ -1,4 +1,4 @@
-# ╔══════════════════════════════════════════════════════════════════════════════╗
+﻿# ╔══════════════════════════════════════════════════════════════════════════════╗
 # ║  EmptyX.Core :: Foundation Layer v3.0                                        ║
 # ║  Enterprise-grade primitives with auto-discovery, events, and telemetry.     ║
 # ╚══════════════════════════════════════════════════════════════════════════════╝
@@ -77,12 +77,59 @@ $AppAliases = @{
 }
 
 # Register rhelp alias
-Set-Alias -Name rhelp -Value Show-RichHelp -Scope Global -Description "Rich Help Renderer" -ErrorAction SilentlyContinue
+Set-Alias -Name rhelp -Value Show-RichHelp -Description "Rich Help Renderer" -ErrorAction SilentlyContinue
+
+# Register simple hide/unhide aliases
+Set-Alias -Name hide -Value Hide-File -Description "Hide a file or folder" -ErrorAction SilentlyContinue
+Set-Alias -Name 'Unhide-File' -Value Show-File -Description "Unhide a file or folder" -ErrorAction SilentlyContinue
+Set-Alias -Name unhide -Value Show-File -Description "Unhide a file or folder" -ErrorAction SilentlyContinue
+
+# Register refined hidden utilities aliases
+Set-Alias -Name list-hide -Value Get-HiddenItem -Description "List hidden files and directories" -ErrorAction SilentlyContinue
+Set-Alias -Name watch -Value Watch-File -Description "Play media file using VLC or default player" -ErrorAction SilentlyContinue
+
+# Register sleep timer aliases
+Set-Alias -Name sleeptimer -Value Start-SleepTimer -Description "Sleep Timer (Close Apps & Shutdown)" -ErrorAction SilentlyContinue
+Set-Alias -Name sleep-timer -Value Start-SleepTimer -Description "Sleep Timer (Close Apps & Shutdown)" -ErrorAction SilentlyContinue
+Set-Alias -Name cancelsleep -Value Stop-SleepTimer -Description "Cancel active Sleep Timer" -ErrorAction SilentlyContinue
 
 foreach ($Alias in $AppAliases.GetEnumerator()) {
     if (Test-Path $Alias.Value) {
         Set-Alias -Name $Alias.Key -Value $Alias.Value -Scope Global -Description "App: $($Alias.Key)"
     }
+}
+
+# Register custom tab completer for hidden files support
+$EXHiddenFileCompleter = {
+    param($commandName, $parameterName, $wordToComplete, $commandAst, $fakeBoundParameters)
+    
+    $parentDir = "."
+    $filter = "$wordToComplete*"
+    if ($wordToComplete -match '^(.*[\\/])([^\\/]*)$') {
+        $parentDir = $Matches[1]
+        $filter = "$($Matches[2])*"
+    }
+    
+    if (Test-Path $parentDir) {
+        Get-ChildItem -Path $parentDir -Filter $filter -Force -ErrorAction SilentlyContinue | ForEach-Object {
+            $completionText = $_.FullName
+            if ($completionText -match ' ') {
+                $completionText = "'$completionText'"
+            }
+            if ($wordToComplete -notlike '*:*' -and $wordToComplete -notlike '\\*') {
+                $completionText = Resolve-Path -Path $_.FullName -Relative -ErrorAction SilentlyContinue
+                if ($completionText -match ' ') {
+                    $completionText = "'$completionText'"
+                }
+            }
+            [System.Management.Automation.CompletionResult]::new($completionText, $_.Name, 'ProviderItem', $_.FullName)
+        }
+    }
+}
+
+$EXCompleterCommands = @('Get-HiddenItem', 'list-hide', 'Hide-File', 'hide', 'Show-File', 'Unhide-File', 'unhide', 'Watch-File', 'watch')
+foreach ($cmd in $EXCompleterCommands) {
+    Register-ArgumentCompleter -CommandName $cmd -ParameterName Path -ScriptBlock $EXHiddenFileCompleter -ErrorAction SilentlyContinue
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -162,18 +209,32 @@ Export-ModuleMember -Function @(
     'Show-RichHelp',
     
     # === PUBLIC UTILITIES ===
-    'Remove-ToRecycleBin',
     'Edit-EXModule',
     'Invoke-Elevated',
     'Update-EXProfile',
     'Edit-EXProfile',
-    'Show-EXHistory'
+    'Show-EXHistory',
+    'Hide-File',
+    'Show-File',
+    'Get-HiddenItem',
+    'Watch-File',
+    'Start-SleepTimer',
+    'Stop-SleepTimer',
+    'Get-SleepTimer',
+    'Get-SleepTimerStatePath',
+    'ConvertTo-SleepDurationMinutes',
+    'Invoke-EXGracefulWindowClose'
 ) -Alias @(
-    'trash',
     'mod',
     'sudo',
     'reload',
-    'vlc',
-    'word',
-    'rhelp'
+    'rhelp',
+    'hide',
+    'Unhide-File',
+    'unhide',
+    'list-hide',
+    'watch',
+    'sleeptimer',
+    'sleep-timer',
+    'cancelsleep'
 )

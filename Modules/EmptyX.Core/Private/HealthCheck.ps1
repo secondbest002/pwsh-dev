@@ -1,4 +1,4 @@
-# ╔══════════════════════════════════════════════════════════════════════════════╗
+﻿# ╔══════════════════════════════════════════════════════════════════════════════╗
 # ║  HealthCheck.ps1 :: Module Diagnostics & Self-Validation                     ║
 # ╚══════════════════════════════════════════════════════════════════════════════╝
 
@@ -180,8 +180,6 @@ function Test-EXCore {
         # Build rows for table
         $Rows = @()
         foreach ($Check in $Checks) {
-            $StatusClean = $Check.Status -replace '\s*\p{IsSymbol}\s*', '' # Clean emoji/text
-            # Or just use the Check.Healthy bool
             $StatusCell = if ($Check.Healthy) { "[green]Pass[/]" } else { "[red]Fail[/]" }
             
             $Rows += @{

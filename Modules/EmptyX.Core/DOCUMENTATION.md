@@ -69,7 +69,10 @@ EmptyX.Core is the **foundation layer** of the EmptyX ecosystem, providing enter
 
 | Function | Alias | Description | Example |
 |----------|-------|-------------|---------|
-| `Remove-ToRecycleBin` | `trash` | Move files to recycle bin | `trash file.txt` |
+| `Hide-File` / `Show-File` | `hide` / `unhide` | Hide or unhide files and folders | `hide secret.txt` |
+| `Get-HiddenItem` | `list-hide` | List hidden items in a directory | `list-hide .` |
+| `Watch-File` | `watch` | Play media file via VLC or default player | `watch video.mp4` |
+| `Start-SleepTimer` | `sleeptimer` | Schedule timed shutdown/sleep | `sleeptimer 30m` |
 | `Edit-EXModule` | `mod` | Open module in editor | `mod EmptyX.Core` |
 | `Invoke-Elevated` | `sudo` | Run command as admin | `sudo Install-Module PSReadLine` |
 | `Update-EXProfile` | `reload` | Reload PowerShell profile | `reload` |

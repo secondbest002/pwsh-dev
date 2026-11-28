@@ -1,4 +1,4 @@
-@{
+﻿@{
     RootModule        = 'EmptyX.Core.psm1'
     ModuleVersion     = '3.2.0'
     Author            = 'Firda'
@@ -60,21 +60,35 @@
         'Show-RichHelp',
         
         # === PUBLIC UTILITIES ===
-        'Remove-ToRecycleBin',
         'Edit-EXModule',
         'Invoke-Elevated',
         'Update-EXProfile',
         'Edit-EXProfile',
-        'Show-EXHistory'
+        'Show-EXHistory',
+        'Hide-File',
+        'Show-File',
+        'Get-HiddenItem',
+        'Watch-File',
+        'Start-SleepTimer',
+        'Stop-SleepTimer',
+        'Get-SleepTimer',
+        'Get-SleepTimerStatePath',
+        'ConvertTo-SleepDurationMinutes',
+        'Invoke-EXGracefulWindowClose'
     )
     
     AliasesToExport   = @(
-        'trash',
         'mod',
         'sudo',
         'reload',
-        'vlc',
-        'word',
-        'rhelp'
+        'rhelp',
+        'hide',
+        'Unhide-File',
+        'unhide',
+        'list-hide',
+        'watch',
+        'sleeptimer',
+        'sleep-timer',
+        'cancelsleep'
     )
 }

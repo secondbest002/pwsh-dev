@@ -1,4 +1,4 @@
-# ╔══════════════════════════════════════════════════════════════════════════════╗
+﻿# ╔══════════════════════════════════════════════════════════════════════════════╗
 # ║  Help.ps1 :: Meta-Help System for EmptyX.Core                                ║
 # ╚══════════════════════════════════════════════════════════════════════════════╝
 
@@ -83,7 +83,13 @@ function Get-EXHelp {
         [PSCustomObject]@{ Category = "Health"; Name = "Test-EXCore"; Alias = ""; Description = "Run diagnostic health check" }
         
         # Utilities
-        [PSCustomObject]@{ Category = "Utilities"; Name = "Remove-ToRecycleBin"; Alias = "trash"; Description = "Move to Recycle Bin" }
+        [PSCustomObject]@{ Category = "Utilities"; Name = "Hide-File"; Alias = "hide"; Description = "Hide file or directory" }
+        [PSCustomObject]@{ Category = "Utilities"; Name = "Show-File"; Alias = "unhide"; Description = "Unhide file or directory" }
+        [PSCustomObject]@{ Category = "Utilities"; Name = "Get-HiddenItem"; Alias = "list-hide"; Description = "List hidden files and folders" }
+        [PSCustomObject]@{ Category = "Utilities"; Name = "Watch-File"; Alias = "watch"; Description = "Play media file via VLC or default player" }
+        [PSCustomObject]@{ Category = "Utilities"; Name = "Start-SleepTimer"; Alias = "sleeptimer"; Description = "Schedule system sleep or shutdown" }
+        [PSCustomObject]@{ Category = "Utilities"; Name = "Stop-SleepTimer"; Alias = "cancelsleep"; Description = "Cancel active sleep timer" }
+        [PSCustomObject]@{ Category = "Utilities"; Name = "Show-RichHelp"; Alias = "rhelp"; Description = "Render Markdown/syntax help via Rich" }
         [PSCustomObject]@{ Category = "Utilities"; Name = "Edit-EXModule"; Alias = "mod"; Description = "Edit module with FZF picker" }
         [PSCustomObject]@{ Category = "Utilities"; Name = "Invoke-Elevated"; Alias = "sudo"; Description = "Run as Administrator" }
         [PSCustomObject]@{ Category = "Utilities"; Name = "Update-EXProfile"; Alias = "reload"; Description = "Reload PowerShell profile" }
