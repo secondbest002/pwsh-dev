@@ -42,6 +42,7 @@
     [Alias("exvs")]
     param(
         [Parameter(Position = 0)]
+        [Alias("Section")]
         [ValidateSet(
             "All",
             "Palette",
@@ -58,9 +59,15 @@
             "Syntax",
             "Dashboard",
             "Sparkline",
-            "Stream"
+            "Stream",
+            "Markdown",
+            "Badge",
+            "Timeline"
         )]
-        [string]$Feature = "All"
+        [string]$Feature = "All",
+
+        [Parameter()]
+        [switch]$Interactive
     )
 
     # ── Helpers ──────────────────────────────────────────────────────────
@@ -99,9 +106,8 @@
         Write-SereneBox -Title "Welcome Panel" `
             -Content "Panels are the bread-and-butter of EXVS.`nThey wrap content in a rounded box with a title, subtitle, and theme-aware borders."
 
-        Write-SereneBox -Title "Markdown Panel" `
-            -Content "## Heading`n- Bullet one`n- Bullet two`n`n> A blockquote inside a panel." `
-            -Markdown
+        Write-SereneMarkdown -Title "Markdown Panel" `
+            -Content "## Heading`n- Bullet one`n- Bullet two`n`n> A blockquote inside a panel."
 
         Show-Pause
     }
@@ -301,7 +307,102 @@ console.print(Panel("Hello from EXVS!", border_style="cyan"))
         Show-Pause
     }
 
+    # 16 ─ Markdown
+    function Demo-Markdown {
+        Show-SectionHeader "Markdown Rendering"
+
+        Write-SereneMarkdown -Title "EXVS Markdown" `
+            -Content "## EmptyX Visual System`n- **TrueColor** semantic tokens`n- Native `Rich` markdown rendering`n`n> Crisp terminal typography."
+
+        Show-Pause
+    }
+
+    # 17 ─ Badge
+    function Demo-Badge {
+        Show-SectionHeader "Status Badges"
+
+        Write-SereneBadge -Text "READY" -Style Success -NoNewline
+        Write-SereneBadge -Text "THEME: $($Script:EXPaletteTheme)" -Style Accent -NoNewline
+        Write-SereneBadge -Text "WAVE 2" -Style Info
+
+        Show-Pause
+    }
+
+    # 18 ─ Timeline
+    function Demo-Timeline {
+        Show-SectionHeader "Execution Timeline"
+
+        Write-SereneTimeline -Title "EXVS Pipeline" -Steps @(
+            @{ label = "Load Palette Tokens"; status = "done"; duration = "0.1s" },
+            @{ label = "Render Interactive Preview"; status = "active"; detail = $Script:EXPaletteTheme },
+            @{ label = "Persist Theme"; status = "pending" }
+        )
+
+        Show-Pause
+    }
+
     # ── Execution Router ─────────────────────────────────────────────────
+
+    if ($Interactive) {
+        while ($true) {
+            $ActiveTheme = if ($Script:EXPaletteTheme) { $Script:EXPaletteTheme } else { "Serene" }
+            $Action = Read-SereneChoice -Message "EXVS Playground [$ActiveTheme]" -Choices @(
+                "Preview Component",
+                "Switch Palette (Live Preview)",
+                "Apply Active Palette",
+                "Exit"
+            )
+
+            if ([string]::IsNullOrWhiteSpace($Action) -or $Action -eq "Exit") {
+                break
+            }
+
+            switch ($Action) {
+                "Preview Component" {
+                    $Components = @("Panel", "Table", "Chart", "Markdown", "Tree", "Badge", "Timeline", "Diff", "All")
+                    $Chosen = if (Get-Command -Name Read-SereneFuzzySelect -ErrorAction SilentlyContinue) {
+                        Read-SereneFuzzySelect -Message "Select Component" -Choices $Components
+                    }
+                    else {
+                        Read-SereneChoice -Message "Select Component" -Choices $Components
+                    }
+
+                    if (-not [string]::IsNullOrWhiteSpace($Chosen)) {
+                        if ($Chosen -eq "All") {
+                            foreach ($Item in @("Palette", "Panel", "Table", "Tree", "Chart", "Markdown", "Badge", "Timeline", "Diff")) {
+                                & "Demo-$Item"
+                            }
+                        }
+                        else {
+                            & "Demo-$Chosen"
+                        }
+                    }
+                }
+                "Switch Palette (Live Preview)" {
+                    $Palettes = @(Get-SerenePaletteList)
+                    $ChosenPalette = if (Get-Command -Name Read-SereneFuzzySelect -ErrorAction SilentlyContinue) {
+                        Read-SereneFuzzySelect -Message "Preview Palette" -Choices $Palettes
+                    }
+                    else {
+                        Read-SereneChoice -Message "Preview Palette" -Choices $Palettes
+                    }
+
+                    if (-not [string]::IsNullOrWhiteSpace($ChosenPalette)) {
+                        $Script:EXPaletteTheme = $ChosenPalette
+                        $env:EXVS_THEME = $ChosenPalette
+                        $Script:CachedPalette = $null
+                        $Script:CachedDetailedPalette = $null
+                        Demo-Palette
+                    }
+                }
+                "Apply Active Palette" {
+                    $Current = if ($Script:EXPaletteTheme) { $Script:EXPaletteTheme } else { "Serene" }
+                    Set-SerenePalette -Theme $Current
+                }
+            }
+        }
+        return
+    }
 
     if ($Feature -eq "All") {
         Clear-Host

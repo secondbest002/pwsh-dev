@@ -415,4 +415,108 @@ Describe "EmptyX.Theme Enhancements" {
             }
         }
     }
+
+    Context "Blueprint 16 (Wave 2) Theme Persistence, Demo Fixes & Interactive Playground" {
+        It "W2-A1: Should restore saved Theme.Palette from Get-EXConfig on module import" {
+            $ModuleManifest = Join-Path $PSScriptRoot "..\EmptyX.Theme.psd1"
+            $PrevEnvTheme = $env:EXVS_THEME
+            try {
+                Remove-Item Env:\EXVS_THEME -ErrorAction SilentlyContinue
+                function global:Get-EXConfig {
+                    param([string]$Key)
+                    if ($Key -eq "Theme.Palette") { return "Nord" }
+                    return $null
+                }
+                Import-Module $ModuleManifest -Force
+                Get-SerenePaletteTheme | Should -Be "Nord"
+                $env:EXVS_THEME | Should -Be "Nord"
+            }
+            finally {
+                Remove-Item Function:\global:Get-EXConfig -ErrorAction SilentlyContinue
+                if ($null -ne $PrevEnvTheme) {
+                    $env:EXVS_THEME = $PrevEnvTheme
+                }
+                else {
+                    Remove-Item Env:\EXVS_THEME -ErrorAction SilentlyContinue
+                }
+                Import-Module $ModuleManifest -Force
+            }
+        }
+
+        It "W2-A1: Should fallback to Serene when saved Theme.Palette is invalid" {
+            $ModuleManifest = Join-Path $PSScriptRoot "..\EmptyX.Theme.psd1"
+            $PrevEnvTheme = $env:EXVS_THEME
+            try {
+                Remove-Item Env:\EXVS_THEME -ErrorAction SilentlyContinue
+                function global:Get-EXConfig {
+                    param([string]$Key)
+                    if ($Key -eq "Theme.Palette") { return "NonExistentTheme999" }
+                    return $null
+                }
+                Import-Module $ModuleManifest -Force
+                Get-SerenePaletteTheme | Should -Be "Serene"
+                $env:EXVS_THEME | Should -Be "Serene"
+            }
+            finally {
+                Remove-Item Function:\global:Get-EXConfig -ErrorAction SilentlyContinue
+                if ($null -ne $PrevEnvTheme) {
+                    $env:EXVS_THEME = $PrevEnvTheme
+                }
+                else {
+                    Remove-Item Env:\EXVS_THEME -ErrorAction SilentlyContinue
+                }
+                Import-Module $ModuleManifest -Force
+            }
+        }
+
+        It "W2-A2: Should run Show-EXVSDemo -Feature Panel using Write-SereneMarkdown without ParameterBindingException" {
+            InModuleScope "EmptyX.Theme" {
+                Mock Write-SereneHeader {}
+                Mock Write-SereneRule {}
+                Mock Write-SereneBox {}
+                Mock Write-SereneMarkdown {}
+                Mock Write-Host {}
+                Mock Start-Sleep {}
+
+                { Show-EXVSDemo -Feature Panel } | Should -Not -Throw
+                Should -Invoke Write-SereneMarkdown -Times 1 -Exactly
+            }
+        }
+
+        It "W2-A2: Should pass -ParseMarkup to Write-SereneBox in Show-SereneDemo" {
+            InModuleScope "EmptyX.Theme" {
+                Mock Clear-Host {}
+                Mock Write-SereneHeader {}
+                Mock Write-SereneRule {}
+                Mock Write-SereneTable {}
+                Mock Write-SereneBox {}
+                Mock Write-SereneList {}
+                Mock Write-SereneChart {}
+                Mock Write-SereneBreakdown {}
+                Mock Write-SereneSpinner {}
+                Mock Write-SereneProgress {}
+                Mock Write-SereneStatus {}
+                Mock Write-Host {}
+                Mock Start-Sleep {}
+
+                Show-SereneDemo
+                Should -Invoke Write-SereneBox -Times 1 -ParameterFilter { $ParseMarkup -eq $true }
+            }
+        }
+
+        It "W2-F3: Should support Show-EXVSDemo -Interactive and exit cleanly on Exit choice" {
+            $Cmd = Get-Command Show-EXVSDemo
+            $Cmd.Parameters.ContainsKey("Interactive") | Should -BeTrue
+
+            InModuleScope "EmptyX.Theme" {
+                Mock Clear-Host {}
+                Mock Write-SereneHeader {}
+                Mock Write-Host {}
+                Mock Read-SereneChoice { return "Exit" }
+
+                { Show-EXVSDemo -Interactive } | Should -Not -Throw
+                Should -Invoke Read-SereneChoice -Times 1 -Exactly
+            }
+        }
+    }
 }

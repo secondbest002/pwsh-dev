@@ -32,7 +32,7 @@ function Show-SereneDemo {
     # 2. Components Showcase
     Write-SereneRule -Label "Structural Components"
     
-    Write-SereneBox -Title "Standard Box" -Content "This is a basic content box.`nIt supports multi-line text and [accent]rich formatting[/accent]."
+    Write-SereneBox -Title "Standard Box" -Content "This is a basic content box.`nIt supports multi-line text and [accent]rich formatting[/accent]." -ParseMarkup
     
     Write-SereneList -Title "Project Structure" -Items @{
         "Source" = @("Main.ps1", "Helpers.psm1")

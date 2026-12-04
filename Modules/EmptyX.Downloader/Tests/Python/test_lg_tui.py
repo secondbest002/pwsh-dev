@@ -138,6 +138,102 @@ class TestLeakGalleryTUI(unittest.TestCase):
             self.assertEqual(app.progress_total, 1)
             self.assertEqual(app.progress_done, 1)
 
+    def test_w2_a4_dynamic_viewport_windowing_beyond_20_entries(self):
+        import io
+        import lg_tui
+        from rich.console import Console
+
+        with tempfile.TemporaryDirectory() as tmp:
+            app = lg_tui.LeakGalleryTUIApp(
+                output_dir=Path(tmp),
+                watchlist_path=Path(tmp) / "lg_watchlist.json",
+                archive_path=Path(tmp) / "lg_archive.sqlite",
+            )
+            for i in range(35):
+                app.add_creator_entry(f"creator_{i:02d}")
+            app.cursor = 25
+
+            console = Console(file=io.StringIO(), width=100, height=28, force_terminal=False, record=True)
+            console.print(app.build_layout(terminal_height=28))
+            rendered = console.export_text()
+            self.assertIn("creator_25", rendered)
+            self.assertIn("of 35", rendered)
+
+    def test_w2_a4_rich_markup_escaping_in_logs_and_dynamic_fields(self):
+        import io
+        import lg_tui
+        from rich.console import Console
+
+        with tempfile.TemporaryDirectory() as tmp:
+            app = lg_tui.LeakGalleryTUIApp(
+                output_dir=Path(tmp),
+                watchlist_path=Path(tmp) / "lg_watchlist.json",
+                archive_path=Path(tmp) / "lg_archive.sqlite",
+            )
+            app.entries = [{"creator": "[bad[creator", "enabled": True, "last_synced_at": "[ts[bad", "tags": ["[t[1"]}]
+            app.filter_text = "[bad"
+            app.add_mode = True
+            app.add_text = "[add[bad"
+            app.log("[invalid[markup")
+
+            console = Console(file=io.StringIO(), width=100, height=30, force_terminal=False, record=True)
+            console.print(app.build_layout())
+            rendered = console.export_text()
+            self.assertIn("[invalid[markup", rendered)
+            self.assertIn("[bad[creator", rendered)
+
+    def test_w2_f2_async_search_tab_stale_seq_and_add_to_watchlist(self):
+        import threading
+        import lg_tui
+        import leakgallery_engine as lg
+
+        with tempfile.TemporaryDirectory() as tmp:
+            app = lg_tui.LeakGalleryTUIApp(
+                output_dir=Path(tmp),
+                watchlist_path=Path(tmp) / "lg_watchlist.json",
+                archive_path=Path(tmp) / "lg_archive.sqlite",
+            )
+            app.handle_key("4")
+            self.assertEqual(app.active_tab, "search")
+
+            # Enter search input mode with '/' and submit query
+            app.handle_key("/")
+            self.assertTrue(app.search_input_mode)
+            for ch in "alice":
+                app.handle_key(ch)
+
+            gate = threading.Event()
+            call_count = {"n": 0}
+
+            def fake_search(self_client, query, max_pages=3):
+                call_count["n"] += 1
+                if query == "slow_old":
+                    gate.wait(timeout=2.0)
+                    return [{"creator": "stale_creator", "total_items": 1, "photos": 1, "videos": 0, "top_likes": 1}]
+                return [
+                    {"creator": "alice_one", "total_items": 12, "photos": 8, "videos": 4, "top_likes": 500},
+                    {"creator": "alice_two", "total_items": 5, "photos": 5, "videos": 0, "top_likes": 120},
+                ]
+
+            with mock.patch.object(lg.LeakGalleryClient, "search_creators", fake_search):
+                # Trigger stale slow search first, then newer fast search via Enter
+                app.start_search_worker("slow_old")
+                app.search_query = "alice"
+                app.handle_key("ENTER")
+                deadline = time.time() + 5.0
+                while app.search_loading and time.time() < deadline:
+                    time.sleep(0.02)
+                gate.set()
+                time.sleep(0.05)
+
+            self.assertEqual([r["creator"] for r in app.search_results], ["alice_one", "alice_two"])
+
+            # Navigate down and add highlighted creator to watchlist with 'a'
+            app.handle_key("DOWN")
+            self.assertEqual(app.search_cursor, 1)
+            app.handle_key("a")
+            self.assertIn("alice_two", [e["creator"] for e in app.entries])
+
 
 if __name__ == "__main__":
     unittest.main()

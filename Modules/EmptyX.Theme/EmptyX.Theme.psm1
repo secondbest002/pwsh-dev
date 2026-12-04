@@ -40,10 +40,42 @@ Get-ChildItem -Path $PublicPath -Filter *.ps1 -Recurse | ForEach-Object {
 
 # [3] INITIALIZATION
 # ------------------------------------------------------------------------------
-# Initialize default theme if not set
-if (-not $Script:EXPaletteTheme) {
-    $Script:EXPaletteTheme = "Serene"
+# Resolve persisted palette safely on import (env -> Get-EXConfig -> "Serene")
+$ValidThemes = @("Serene", "Dracula", "Nord", "Catppuccin", "Gruvbox", "TokyoNight", "CyberArctic", "Monokai")
+if (Get-Command -Name Get-SerenePaletteList -ErrorAction SilentlyContinue) {
+    try {
+        $DiscoveredThemes = @(Get-SerenePaletteList)
+        if ($DiscoveredThemes.Count -gt 0) {
+            $ValidThemes = $DiscoveredThemes
+        }
+    }
+    catch {
+        Write-Verbose "Get-SerenePaletteList failed during module init: $_"
+    }
 }
+
+$ResolvedTheme = $null
+if (-not [string]::IsNullOrWhiteSpace($env:EXVS_THEME) -and ($ValidThemes -contains $env:EXVS_THEME)) {
+    $ResolvedTheme = $env:EXVS_THEME
+}
+elseif (Get-Command -Name Get-EXConfig -ErrorAction SilentlyContinue) {
+    try {
+        $SavedTheme = Get-EXConfig -Key "Theme.Palette" -ErrorAction SilentlyContinue
+        if (-not [string]::IsNullOrWhiteSpace($SavedTheme) -and ($ValidThemes -contains $SavedTheme)) {
+            $ResolvedTheme = $SavedTheme
+        }
+    }
+    catch {
+        Write-Verbose "Failed to restore Theme.Palette from Get-EXConfig: $_"
+    }
+}
+
+if (-not $ResolvedTheme) {
+    $ResolvedTheme = "Serene"
+}
+
+$Script:EXPaletteTheme = $ResolvedTheme
+$env:EXVS_THEME = $ResolvedTheme
 
 Write-Verbose "EmptyX.Theme Loaded Successfully."
 export-modulemember -function @(
