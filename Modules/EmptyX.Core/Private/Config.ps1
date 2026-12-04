@@ -143,6 +143,13 @@ function Set-EXConfig {
             # Create nested object if missing
             $Current | Add-Member -MemberType NoteProperty -Name $Part -Value ([PSCustomObject]@{})
         }
+        else {
+            $Existing = $Current.$Part
+            if ($null -eq $Existing -or (-not ($Existing -is [PSCustomObject]) -and -not ($Existing -is [System.Collections.IDictionary]))) {
+                Write-Verbose "Promoting scalar/non-container config key '$Part' to nested object for '$Key'."
+                $Current.$Part = [PSCustomObject]@{}
+            }
+        }
         $Current = $Current.$Part
     }
 

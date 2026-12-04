@@ -18,11 +18,9 @@ Architecture:
 import argparse
 import asyncio
 import ctypes
-from ctypes import wintypes
 import io
 import json
 import logging
-import msvcrt
 import os
 from pathlib import Path
 import re
@@ -33,6 +31,13 @@ import threading
 import time
 import urllib.parse
 from typing import Any, Dict, List, Optional, Tuple
+
+if sys.platform == "win32":
+    from ctypes import wintypes
+    import msvcrt
+else:
+    wintypes = None
+    msvcrt = None
 
 # Ensure stdout and stderr support UTF-8 on Windows
 if hasattr(sys.stdout, "reconfigure"):

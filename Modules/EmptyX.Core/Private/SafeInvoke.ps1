@@ -27,6 +27,12 @@ function Invoke-EXSafe {
     A label for logging purposes (e.g., function name or operation).
     .PARAMETER SuppressError
     If set, returns $null on failure instead of throwing.
+    .PARAMETER Variables
+    Optional hashtable of variables to inject into the isolated runspace via SessionStateProxy.SetVariable.
+    .PARAMETER ArgumentList
+    Optional array of positional arguments passed to Action via AddArgument.
+    .PARAMETER PassThruError
+    If set, returns a structured error object instead of throwing or returning $null when retries exhaust.
     .EXAMPLE
     Invoke-EXSafe -Action { Invoke-RestMethod $apiUrl } -MaxRetries 5 -Context "API Call"
     .EXAMPLE
@@ -56,21 +62,45 @@ function Invoke-EXSafe {
         [string]$Context = "SafeInvoke",
 
         [Parameter()]
-        [switch]$SuppressError
+        [switch]$SuppressError,
+
+        [Parameter()]
+        [hashtable]$Variables,
+
+        [Parameter()]
+        [object[]]$ArgumentList,
+
+        [Parameter()]
+        [switch]$PassThruError
     )
 
     $CurrentDelay = $DelayMs
     $LastError = $null
+    $AttemptCount = 0
 
     for ($Attempt = 1; $Attempt -le $MaxRetries; $Attempt++) {
+        $AttemptCount = $Attempt
         Write-EXLog -Message "Attempt $Attempt/$MaxRetries" -Level Debug -Source $Context
 
         try {
             # Execute in an isolated runspace configured with current PWD and Stop error preference
+            $Runspace = [runspacefactory]::CreateRunspace()
+            $Runspace.Open()
             $Ps = [powershell]::Create()
+            $Ps.Runspace = $Runspace
             try {
+                if ($Variables) {
+                    foreach ($VarKey in $Variables.Keys) {
+                        $Runspace.SessionStateProxy.SetVariable($VarKey, $Variables[$VarKey])
+                    }
+                }
                 $null = $Ps.AddScript('param($wd) Set-Location -LiteralPath $wd; $ErrorActionPreference = "Stop"').AddArgument($PWD.Path)
                 $null = $Ps.AddStatement().AddScript($Action.ToString())
+                if ($ArgumentList) {
+                    foreach ($Arg in $ArgumentList) {
+                        $null = $Ps.AddArgument($Arg)
+                    }
+                }
                 $Async = $Ps.BeginInvoke()
 
                 if (-not $Async.AsyncWaitHandle.WaitOne($TimeoutSeconds * 1000)) {
@@ -98,6 +128,7 @@ function Invoke-EXSafe {
             }
             finally {
                 $Ps.Dispose()
+                $Runspace.Dispose()
             }
 
             if ($Attempt -gt 1) {
@@ -126,6 +157,15 @@ function Invoke-EXSafe {
         -Message "Action failed after $MaxRetries attempts. Last error: $($LastError.Exception.Message)" `
         -Source $Context `
         -InnerException $LastError.Exception
+
+    if ($PassThruError) {
+        return [PSCustomObject]@{
+            Success  = $false
+            Result   = $null
+            Error    = $FinalError
+            Attempts = $AttemptCount
+        }
+    }
 
     if ($SuppressError) {
         return $null

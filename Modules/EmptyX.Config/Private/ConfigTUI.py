@@ -1,7 +1,10 @@
 import argparse
 import sys
 import json
-import msvcrt
+if sys.platform == "win32":
+    import msvcrt
+else:
+    msvcrt = None
 import os
 from typing import Dict, Any, List, Optional
 

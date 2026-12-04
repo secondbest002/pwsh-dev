@@ -60,16 +60,25 @@ jobs:
       - name: Run Pester Unit Tests
         shell: pwsh
         run: |
-          if (Test-Path 'Modules/Pester') {
-            Import-Module (Resolve-Path 'Modules/Pester').Path -Force
-          } else {
-            Install-Module Pester -Force -Scope CurrentUser -SkipPublisherCheck
-            Import-Module Pester -Force
+          $pesterLoaded = $false
+          $pesterPsm1 = Get-ChildItem -Path 'Modules/Pester' -Filter 'Pester.psm1' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($pesterPsm1) {
+            try {
+              Import-Module $pesterPsm1.FullName -Force -ErrorAction Stop
+              $pesterLoaded = $true
+            } catch {
+              Write-Warning "Local Pester import failed ($_); falling back to PSGallery."
+            }
+          }
+          if (-not $pesterLoaded) {
+            Install-Module Pester -MinimumVersion 5.0.0 -Force -Scope CurrentUser -SkipPublisherCheck
+            Import-Module Pester -MinimumVersion 5.0.0 -Force
           }
           $testPaths = @(
             'Modules/EmptyX.Config/Tests/Unit',
             'Modules/EmptyX.Core/Tests',
             'Modules/EmptyX.Downloader/Tests/Unit',
+            'Modules/EmptyX.Theme/Tests',
             'Tests/Unit'
           ) | Where-Object { Test-Path $_ }
           $cfg = New-PesterConfiguration
@@ -77,6 +86,42 @@ jobs:
           $cfg.Run.Exit = $true
           $cfg.Output.Verbosity = 'Detailed'
           Invoke-Pester -Configuration $cfg
+
+      - name: Run PSScriptAnalyzer (Errors)
+        shell: pwsh
+        run: |
+          $pssaLoaded = $false
+          if (Test-Path 'Modules/PSScriptAnalyzer') {
+            try {
+              Import-Module (Resolve-Path 'Modules/PSScriptAnalyzer').Path -Force -ErrorAction Stop
+              $pssaLoaded = $true
+            } catch {
+              Write-Warning "Local PSScriptAnalyzer import failed ($_); falling back to PSGallery."
+            }
+          }
+          if (-not $pssaLoaded) {
+            Install-Module PSScriptAnalyzer -Force -Scope CurrentUser -SkipPublisherCheck
+            Import-Module PSScriptAnalyzer -Force
+          }
+          $targets = @(
+            'Microsoft.PowerShell_profile.ps1',
+            'bin',
+            'Scripts',
+            'Modules/EmptyX.Config',
+            'Modules/EmptyX.Core',
+            'Modules/EmptyX.Downloader',
+            'Modules/EmptyX.Theme'
+          ) | Where-Object { Test-Path $_ }
+
+          $findings = foreach ($t in $targets) {
+            Invoke-ScriptAnalyzer -Path $t -Recurse -Severity Error
+          }
+          $errorFindings = @($findings | Where-Object { $_ })
+          if ($errorFindings.Count -gt 0) {
+            $errorFindings | Format-Table ScriptName, Line, RuleName, Message -AutoSize | Out-String | Write-Error
+            exit 1
+          }
+          Write-Host "PSScriptAnalyzer passed with 0 Error findings across $($targets.Count) target(s)."
 
   python-tests:
     name: Python Engine Unit Tests (pytest)
@@ -100,4 +145,4 @@ jobs:
 
       - name: Run pytest
         run: |
-          pytest Modules/EmptyX.Config/Tests Modules/EmptyX.Core/Tests Modules/EmptyX.Downloader/Tests -v
+          pytest Modules/EmptyX.Config/Tests Modules/EmptyX.Core/Tests Modules/EmptyX.Downloader/Tests Modules/EmptyX.Theme/Tests -v
