@@ -16,6 +16,150 @@ from .schemas import WatchlistConfig, WatchlistEntry, model_to_dict, validate_mo
 
 
 TERMINAL_SKIP_CATEGORIES = frozenset({"PRIVATE_ACCOUNT", "NOT_FOUND"})
+TERMINAL_AUDIT_CATEGORIES = frozenset({"PRIVATE_ACCOUNT", "NOT_FOUND", "USER_NOT_FOUND"})
+
+
+def _load_accounts_map(accounts_path: Optional[Path]) -> Dict[str, str]:
+    """Load user_id -> username mapping from accounts.json if present."""
+    if not accounts_path:
+        return {}
+    p = Path(accounts_path)
+    if not p.exists():
+        return {}
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    mapping: Dict[str, str] = {}
+    if isinstance(raw, dict):
+        source = raw.get("accounts") if isinstance(raw.get("accounts"), dict) else raw
+        for uid, val in source.items():
+            if isinstance(val, dict):
+                uname = _clean_username(val.get("username") or val.get("handle"))
+                if uname:
+                    mapping[str(uid).strip()] = uname
+            elif isinstance(val, str) and val.strip():
+                mapping[str(uid).strip()] = _clean_username(val)
+    return mapping
+
+
+def _is_entry_flagged(entry: WatchlistEntry, max_failures: int) -> Tuple[bool, str]:
+    cat = (entry.last_error_category or "").upper().strip()
+    if cat in TERMINAL_AUDIT_CATEGORIES:
+        return True, f"terminal_error:{cat}"
+    if int(entry.consecutive_failures or 0) >= max(1, int(max_failures)):
+        return True, f"consecutive_failures:{entry.consecutive_failures}>={max_failures}"
+    return False, ""
+
+
+def audit_watchlist(
+    path: Optional[Path] = None,
+    max_failures: int = 3,
+    accounts_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Audit watchlist for dead/failing accounts and renamed handles via accounts.json."""
+    resolved = path or _default_watchlist_path()
+    cfg, exists = load_watchlist(resolved)
+    acct_map = _load_accounts_map(accounts_path)
+
+    flagged: List[Dict[str, Any]] = []
+    renames: List[Dict[str, Any]] = []
+    for entry in cfg.accounts:
+        is_bad, reason = _is_entry_flagged(entry, max_failures)
+        if is_bad:
+            flagged.append(
+                {
+                    "username": entry.username,
+                    "enabled": entry.enabled,
+                    "consecutive_failures": entry.consecutive_failures,
+                    "last_error_category": entry.last_error_category,
+                    "reason": reason,
+                }
+            )
+        if entry.user_id and str(entry.user_id).strip() in acct_map:
+            new_name = acct_map[str(entry.user_id).strip()]
+            if new_name and new_name.lower() != entry.username.lower():
+                renames.append(
+                    {
+                        "user_id": str(entry.user_id).strip(),
+                        "old_username": entry.username,
+                        "new_username": new_name,
+                    }
+                )
+
+    return {
+        "ok": True,
+        "path": str(resolved),
+        "exists": exists,
+        "total": len(cfg.accounts),
+        "max_failures": int(max_failures),
+        "flagged": flagged,
+        "flagged_count": len(flagged),
+        "renames": renames,
+        "rename_count": len(renames),
+    }
+
+
+def prune_watchlist(
+    path: Optional[Path] = None,
+    max_failures: int = 3,
+    remove: bool = False,
+    dry_run: bool = False,
+    accounts_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Disable or remove dead/failing watchlist entries and reconcile renamed handles."""
+    resolved = path or _default_watchlist_path()
+    cfg, exists = load_watchlist(resolved)
+    acct_map = _load_accounts_map(accounts_path)
+
+    kept: List[WatchlistEntry] = []
+    disabled_count = 0
+    removed_count = 0
+    renamed_count = 0
+    affected: List[str] = []
+    reconciled: List[Dict[str, str]] = []
+
+    for entry in cfg.accounts:
+        if entry.user_id and str(entry.user_id).strip() in acct_map:
+            new_name = acct_map[str(entry.user_id).strip()]
+            if new_name and new_name.lower() != entry.username.lower():
+                reconciled.append({"old_username": entry.username, "new_username": new_name})
+                renamed_count += 1
+                if not dry_run:
+                    entry.username = new_name
+
+        is_bad, _ = _is_entry_flagged(entry, max_failures)
+        if is_bad:
+            affected.append(entry.username)
+            if remove:
+                removed_count += 1
+                continue
+            else:
+                if entry.enabled:
+                    disabled_count += 1
+                    if not dry_run:
+                        entry.enabled = False
+                kept.append(entry)
+        else:
+            kept.append(entry)
+
+    if not dry_run and (disabled_count > 0 or removed_count > 0 or renamed_count > 0):
+        cfg.accounts = kept
+        save_watchlist(cfg, resolved)
+
+    return {
+        "ok": True,
+        "path": str(resolved),
+        "exists": exists,
+        "dry_run": bool(dry_run),
+        "remove": bool(remove),
+        "affected": affected,
+        "affected_count": len(affected),
+        "disabled_count": disabled_count,
+        "removed_count": removed_count,
+        "renamed_count": renamed_count,
+        "reconciled": reconciled,
+    }
 
 
 def _default_watchlist_path() -> Path:
@@ -612,6 +756,20 @@ def _build_parser() -> argparse.ArgumentParser:
     p_import.add_argument("--enable-imported", action="store_true", help="Import entries as enabled=true instead of false")
     p_import.add_argument("--json", action="store_true", help="Emit JSON output")
 
+    p_audit = sub.add_parser("audit", help="Audit watchlist for failing/terminal accounts and handle renames")
+    p_audit.add_argument("--path", default=None, help="Path to ig_watchlist.json")
+    p_audit.add_argument("--max-failures", type=int, default=3, help="Consecutive failure threshold")
+    p_audit.add_argument("--accounts-path", default=None, help="Optional path to accounts.json")
+    p_audit.add_argument("--json", action="store_true", help="Emit JSON output")
+
+    p_prune = sub.add_parser("prune", help="Disable or remove dead/failing watchlist entries and reconcile renames")
+    p_prune.add_argument("--path", default=None, help="Path to ig_watchlist.json")
+    p_prune.add_argument("--max-failures", type=int, default=3, help="Consecutive failure threshold")
+    p_prune.add_argument("--accounts-path", default=None, help="Optional path to accounts.json")
+    p_prune.add_argument("--remove", action="store_true", help="Delete flagged entries instead of disabling")
+    p_prune.add_argument("--dry-run", action="store_true", help="Preview changes without writing")
+    p_prune.add_argument("--json", action="store_true", help="Emit JSON output")
+
     return parser
 
 
@@ -733,6 +891,26 @@ def main(argv: Optional[List[str]] = None) -> int:
                 limit=args.limit,
                 cookies_file=args.cookies,
                 browser_cookies=args.browser_cookies,
+            )
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+            return 0
+
+        if args.command == "audit":
+            res = audit_watchlist(
+                path=target_path,
+                max_failures=args.max_failures,
+                accounts_path=Path(args.accounts_path) if args.accounts_path else None,
+            )
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+            return 0
+
+        if args.command == "prune":
+            res = prune_watchlist(
+                path=target_path,
+                max_failures=args.max_failures,
+                remove=bool(args.remove),
+                dry_run=bool(args.dry_run),
+                accounts_path=Path(args.accounts_path) if args.accounts_path else None,
             )
             print(json.dumps(res, indent=2, ensure_ascii=False))
             return 0

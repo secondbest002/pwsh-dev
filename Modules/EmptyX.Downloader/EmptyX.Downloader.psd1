@@ -47,10 +47,14 @@
         # History & Deduplication
         'Clear-DLHistory',
         'Get-DLHistory',
+        'Get-DLStats',
         'Remove-DLHistoryItem',
         # Engine Registry & Safety
         'Get-DLEngine',
         'Get-DLEngines',
+        'Invoke-DLEngine',
+        'Resume-DLDownload',
+        'Join-MediaSegments',
         'Get-SafetyStatus',
         'New-SafetyStrike',
         'Reset-SafetyStatus',
@@ -75,6 +79,7 @@
         'igh',           # Get-IGHarvest
         'Sort-IGDownload', # Move-IGDownload
         'dl-update',     # Update-DLTools
+        'dl-stats',      # Get-DLStats
         'dlh',           # Get-DLHistory
         'dl-preset',     # Get-DLPreset
         'dl',            # Invoke-DLBatch

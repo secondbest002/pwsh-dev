@@ -57,26 +57,31 @@
         $ListContent += "file '$EscapedPath'"
     }
     
-    $ListContent | Set-Content -Path $TempList -Encoding UTF8
-    
-    Write-SereneLog -Message "Stitching $($SanitizedSegments.Count) segments..." -Style Info -Icon "🧵"
-    
-    # 3. Execute FFmpeg
-    # -f concat: Use concat demuxer
-    # -safe 0: Allow absolute paths
-    # -c copy: Stream copy (no re-encoding, extremely fast)
-    $ProcessArgs = @(
-        "-f", "concat",
-        "-safe", "0",
-        "-i", $TempList,
-        "-c", "copy",
-        "-y", # Overwrite output
-        $OutputPath
-    )
-    
-    $Result = Start-Process -FilePath "ffmpeg" -ArgumentList $ProcessArgs -NoNewWindow -PassThru -Wait
-    
-    Remove-Item $TempList -Force -ErrorAction SilentlyContinue
+    try {
+        $ListContent | Set-Content -Path $TempList -Encoding UTF8
+        
+        Write-SereneLog -Message "Stitching $($SanitizedSegments.Count) segments..." -Style Info -Icon "🧵"
+        
+        # 3. Execute FFmpeg
+        # -f concat: Use concat demuxer
+        # -safe 0: Allow absolute paths
+        # -c copy: Stream copy (no re-encoding, extremely fast)
+        $ProcessArgs = @(
+            "-f", "concat",
+            "-safe", "0",
+            "-i", $TempList,
+            "-c", "copy",
+            "-y", # Overwrite output
+            $OutputPath
+        )
+        
+        $Result = Start-Process -FilePath "ffmpeg" -ArgumentList $ProcessArgs -NoNewWindow -PassThru -Wait
+    }
+    finally {
+        if ($TempList -and (Test-Path -LiteralPath $TempList)) {
+            Remove-Item -LiteralPath $TempList -Force -ErrorAction SilentlyContinue
+        }
+    }
     
     if ($Result.ExitCode -eq 0) {
         Write-SereneLog -Message "Stitch Complete: $(Split-Path $OutputPath -Leaf)" -Style Success -Icon "✅"

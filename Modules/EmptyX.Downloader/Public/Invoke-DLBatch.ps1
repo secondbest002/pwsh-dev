@@ -125,6 +125,11 @@ function Invoke-DLBatch {
     }
 
     end {
+        $BatchStopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+        if (-not $DryRun -and (Get-Command -Name 'Assert-DLDiskSpace' -ErrorAction SilentlyContinue)) {
+            $CheckDir = if (-not [string]::IsNullOrWhiteSpace($Output)) { $Output } else { Get-DLConfig -Key "DefaultPath" }
+            if ($CheckDir) { Assert-DLDiskSpace -Path $CheckDir }
+        }
         foreach ($Item in $RawItems) {
             $Sw = [System.Diagnostics.Stopwatch]::StartNew()
 
@@ -227,16 +232,31 @@ function Invoke-DLBatch {
             }
         }
 
+        $BatchStopwatch.Stop()
         $SucceededCount = @($Results | Where-Object { $_.Success }).Count
         $FailedCount = $Results.Count - $SucceededCount
+        $TotalDownloaded = 0
+        $TotalSkipped = 0
+        foreach ($R in $Results) {
+            if ($null -ne $R.RawResult) {
+                $DlProp = $R.RawResult.PSObject.Properties['Downloaded']
+                $SkProp = $R.RawResult.PSObject.Properties['Skipped']
+                if ($DlProp -and $null -ne $DlProp.Value) { $TotalDownloaded += [int]$DlProp.Value }
+                if ($SkProp -and $null -ne $SkProp.Value) { $TotalSkipped += [int]$SkProp.Value }
+            }
+        }
 
         if (Get-Command -Name 'Publish-EXEvent' -ErrorAction SilentlyContinue) {
             Publish-EXEvent -EventName "DLBatchCompleted" -Data @{
-                Total     = $Results.Count
-                Succeeded = $SucceededCount
-                Failed    = $FailedCount
-                Preset    = if ($Preset) { $Preset } else { $null }
-                Timestamp = [datetime]::Now
+                Source     = "DLBatch"
+                Downloaded = $TotalDownloaded
+                Skipped    = $TotalSkipped
+                Failed     = $FailedCount
+                DurationMs = [int]$BatchStopwatch.ElapsedMilliseconds
+                Total      = $Results.Count
+                Succeeded  = $SucceededCount
+                Preset     = if ($Preset) { $Preset } else { $null }
+                Timestamp  = [datetime]::Now
             }
         }
 

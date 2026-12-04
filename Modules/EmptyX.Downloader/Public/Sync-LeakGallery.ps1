@@ -73,6 +73,11 @@ function Sync-LeakGallery {
         return @()
     }
 
+    if (-not $DryRun -and (Get-Command -Name 'Assert-DLDiskSpace' -ErrorAction SilentlyContinue)) {
+        $DiskTarget = if (-not [string]::IsNullOrWhiteSpace($Output)) { $Output } else { Get-DLConfig -Key "LeakGalleryPath" }
+        if ($DiskTarget) { Assert-DLDiskSpace -Path $DiskTarget }
+    }
+    $SyncStopwatch = [System.Diagnostics.Stopwatch]::StartNew()
     $Results = [System.Collections.Generic.List[PSCustomObject]]::new()
     for ($i = 0; $i -lt $Entries.Count; $i++) {
         $Entry = $Entries[$i]
@@ -130,6 +135,25 @@ function Sync-LeakGallery {
             if ($ActualJitter -gt 0) {
                 Start-Sleep -Seconds $ActualJitter
             }
+        }
+    }
+
+    $SyncStopwatch.Stop()
+    $LgDownloaded = 0
+    $LgSkipped = 0
+    $LgFailed = 0
+    foreach ($R in $Results) {
+        if ($R -and $R.PSObject.Properties['Downloaded'] -and $null -ne $R.Downloaded) { $LgDownloaded += [int]$R.Downloaded }
+        if ($R -and $R.PSObject.Properties['Skipped'] -and $null -ne $R.Skipped) { $LgSkipped += [int]$R.Skipped }
+        if ($R -and $R.PSObject.Properties['Status'] -and $R.Status -in @('Failed', 'Error')) { $LgFailed++ }
+    }
+    if (Get-Command -Name 'Publish-EXEvent' -ErrorAction SilentlyContinue) {
+        Publish-EXEvent -EventName "DLBatchCompleted" -Data @{
+            Source     = "Sync-LeakGallery"
+            Downloaded = $LgDownloaded
+            Skipped    = $LgSkipped
+            Failed     = $LgFailed
+            DurationMs = [int]$SyncStopwatch.ElapsedMilliseconds
         }
     }
 

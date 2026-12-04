@@ -244,6 +244,12 @@ function Sync-Instagram {
         Write-Verbose "[Sync-Instagram] Auto-skipped $SkippedErroredCount terminal-errored account(s). Use -IncludeErrored to retry."
     }
 
+    if (-not $DryRun -and (Get-Command -Name 'Assert-DLDiskSpace' -ErrorAction SilentlyContinue)) {
+        $DiskTarget = if (-not [string]::IsNullOrWhiteSpace($Output)) { $Output } else { Get-DLConfig -Key "InstagramPath" }
+        if ($DiskTarget) { Assert-DLDiskSpace -Path $DiskTarget -Force:$Force }
+    }
+    $SyncStopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+
     if ($Accounts.Count -eq 0) {
         if ($Selection.exists -eq $false) {
             Write-Warning "Instagram watchlist not found at '$Path'."
@@ -422,8 +428,25 @@ function Sync-Instagram {
         }
     }
 
+    $SyncStopwatch.Stop()
     $FinalExit = if ($StoppedEarly -or $FailedCount -gt 0) { $LastFailureCode } else { 0 }
     $global:LASTEXITCODE = $FinalExit
+
+    $SumDownloaded = 0
+    $SumSkipped = 0
+    foreach ($R in $Results) {
+        if ($R -and $R.PSObject.Properties['Downloaded'] -and $null -ne $R.Downloaded) { $SumDownloaded += [int]$R.Downloaded }
+        if ($R -and $R.PSObject.Properties['Skipped'] -and $null -ne $R.Skipped) { $SumSkipped += [int]$R.Skipped }
+    }
+    if (Get-Command -Name 'Publish-EXEvent' -ErrorAction SilentlyContinue) {
+        Publish-EXEvent -EventName "DLBatchCompleted" -Data @{
+            Source     = "Sync-Instagram"
+            Downloaded = $SumDownloaded
+            Skipped    = $SumSkipped
+            Failed     = $FailedCount
+            DurationMs = [int]$SyncStopwatch.ElapsedMilliseconds
+        }
+    }
 
     if ($PassThru) {
         return [PSCustomObject]@{

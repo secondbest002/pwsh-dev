@@ -71,11 +71,11 @@ function Manage-IGWatchlist {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '')]
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')]
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess = $true)]
     [Alias("ig-watch")]
     param(
         [Parameter(Position = 0)]
-        [ValidateSet("List", "Add", "Update", "Enable", "Disable", "Remove", "Init", "ImportFollowings")]
+        [ValidateSet("List", "Add", "Update", "Enable", "Disable", "Remove", "Init", "ImportFollowings", "Audit", "Prune")]
         [string]$Action = "List",
 
         [Parameter(Position = 1)]
@@ -108,6 +108,12 @@ function Manage-IGWatchlist {
         [string]$BrowserProfile,
 
         [string]$WatchlistPath,
+
+        [int]$MaxFailures = 3,
+
+        [switch]$Delete,
+
+        [string]$AccountsPath,
 
         [switch]$Force,
 
@@ -310,6 +316,36 @@ function Manage-IGWatchlist {
             }
             if ($EnableImported) {
                 $PyArgs.Add("--enable-imported")
+            }
+            $PyArgs.Add("--json")
+        }
+        "Audit" {
+            $PyArgs.Add("audit")
+            $PyArgs.Add("--path")
+            $PyArgs.Add($ResolvedPath)
+            $PyArgs.Add("--max-failures")
+            $PyArgs.Add($MaxFailures.ToString([System.Globalization.CultureInfo]::InvariantCulture))
+            if (-not [string]::IsNullOrWhiteSpace($AccountsPath)) {
+                $PyArgs.Add("--accounts-path")
+                $PyArgs.Add($AccountsPath)
+            }
+            $PyArgs.Add("--json")
+        }
+        "Prune" {
+            $PyArgs.Add("prune")
+            $PyArgs.Add("--path")
+            $PyArgs.Add($ResolvedPath)
+            $PyArgs.Add("--max-failures")
+            $PyArgs.Add($MaxFailures.ToString([System.Globalization.CultureInfo]::InvariantCulture))
+            if (-not [string]::IsNullOrWhiteSpace($AccountsPath)) {
+                $PyArgs.Add("--accounts-path")
+                $PyArgs.Add($AccountsPath)
+            }
+            if ($Delete) {
+                $PyArgs.Add("--remove")
+            }
+            if (-not $PSCmdlet.ShouldProcess($ResolvedPath, "Prune Instagram watchlist (MaxFailures=$MaxFailures, Delete=$Delete)")) {
+                $PyArgs.Add("--dry-run")
             }
             $PyArgs.Add("--json")
         }

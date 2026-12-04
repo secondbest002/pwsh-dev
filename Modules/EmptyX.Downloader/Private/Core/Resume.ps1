@@ -254,6 +254,7 @@ function Resume-DLDownload {
         $RetryPolicy = Get-DLRetryPolicy
         $Succeeded = 0
         $Failed = 0
+        $Failures = [System.Collections.Generic.List[object]]::new()
 
         foreach ($Item in $ToResume) {
             $Key = "$($Item.Platform)`:$($Item.VideoId)"
@@ -318,7 +319,14 @@ function Resume-DLDownload {
                             $Script:DLPartialDownloads[$Key].LastError = $ErrorMsg
                             Export-DLPartialDownloads
                         }
-                        throw
+                        Write-Warning "[Resume] Failed item '$($Item.Url)': $ErrorMsg"
+                        $Failures.Add([PSCustomObject]@{
+                            Platform = $Item.Platform
+                            VideoId  = $Item.VideoId
+                            Url      = $Item.Url
+                            Error    = $ErrorMsg
+                        })
+                        break
                     }
                 }
             }
@@ -336,6 +344,11 @@ function Resume-DLDownload {
         Write-Host ""
         Write-Host "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━" -ForegroundColor DarkGray
         Write-Host "󰄪 Resume Complete: $Succeeded succeeded, $Failed failed" -ForegroundColor Cyan
+        return [PSCustomObject]@{
+            Resumed  = $Succeeded
+            Failed   = $Failed
+            Failures = @($Failures)
+        }
     }
 }
 

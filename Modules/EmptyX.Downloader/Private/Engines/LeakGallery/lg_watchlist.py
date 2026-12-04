@@ -238,6 +238,87 @@ def mark_failed(path: Optional[Path], creator: str, error: str) -> Optional[Dict
     return None
 
 
+def _is_lg_entry_flagged(entry: Dict, max_failures: int) -> tuple:
+    errs = int(entry.get("consecutive_errors", 0) or 0)
+    last_err = str(entry.get("last_error") or "").upper()
+    if "NOT_FOUND" in last_err or "404" in last_err:
+        return True, f"terminal_error:{entry.get('last_error')}"
+    if errs >= max(1, int(max_failures)):
+        return True, f"consecutive_errors:{errs}>={max_failures}"
+    return False, ""
+
+
+def audit_watchlist(path: Optional[Path] = None, max_failures: int = 3) -> Dict:
+    wl_path = Path(path) if path else default_watchlist_path()
+    data = load_watchlist(wl_path)
+    flagged = []
+    for entry in data["entries"]:
+        is_bad, reason = _is_lg_entry_flagged(entry, max_failures)
+        if is_bad:
+            flagged.append(
+                {
+                    "creator": entry["creator"],
+                    "enabled": entry.get("enabled", True),
+                    "consecutive_errors": int(entry.get("consecutive_errors", 0) or 0),
+                    "last_error": entry.get("last_error"),
+                    "reason": reason,
+                }
+            )
+    return {
+        "ok": True,
+        "watchlist_path": str(wl_path),
+        "total": len(data["entries"]),
+        "max_failures": int(max_failures),
+        "flagged": flagged,
+        "flagged_count": len(flagged),
+    }
+
+
+def prune_watchlist(
+    path: Optional[Path] = None,
+    max_failures: int = 3,
+    remove: bool = False,
+    dry_run: bool = False,
+) -> Dict:
+    wl_path = Path(path) if path else default_watchlist_path()
+    data = load_watchlist(wl_path)
+    kept = []
+    affected = []
+    disabled_count = 0
+    removed_count = 0
+
+    for entry in data["entries"]:
+        is_bad, _ = _is_lg_entry_flagged(entry, max_failures)
+        if is_bad:
+            affected.append(entry["creator"])
+            if remove:
+                removed_count += 1
+                continue
+            else:
+                if entry.get("enabled", True):
+                    disabled_count += 1
+                    if not dry_run:
+                        entry["enabled"] = False
+                kept.append(entry)
+        else:
+            kept.append(entry)
+
+    if not dry_run and (disabled_count > 0 or removed_count > 0):
+        data["entries"] = kept
+        save_watchlist(data, wl_path)
+
+    return {
+        "ok": True,
+        "watchlist_path": str(wl_path),
+        "dry_run": bool(dry_run),
+        "remove": bool(remove),
+        "affected": affected,
+        "affected_count": len(affected),
+        "disabled_count": disabled_count,
+        "removed_count": removed_count,
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="LeakGallery Watchlist Manager")
     parser.add_argument("--watchlist", default=None, help="Path to lg_watchlist.json")
@@ -279,6 +360,14 @@ def main() -> None:
     p_fail.add_argument("creator")
     p_fail.add_argument("--error", default="Sync failed")
 
+    p_audit = sub.add_parser("audit", help="Audit watchlist for dead or failing creators")
+    p_audit.add_argument("--max-failures", type=int, default=3)
+
+    p_prune = sub.add_parser("prune", help="Disable or remove dead/failing creators")
+    p_prune.add_argument("--max-failures", type=int, default=3)
+    p_prune.add_argument("--remove", action="store_true")
+    p_prune.add_argument("--dry-run", action="store_true")
+
     args = parser.parse_args()
     wl_path = Path(args.watchlist) if args.watchlist else default_watchlist_path()
 
@@ -314,6 +403,17 @@ def main() -> None:
     elif args.action == "mark-failed":
         entry = mark_failed(wl_path, args.creator, args.error)
         print(json.dumps({"ok": entry is not None, "entry": entry}, ensure_ascii=False))
+    elif args.action == "audit":
+        res = audit_watchlist(wl_path, max_failures=args.max_failures)
+        print(json.dumps(res, ensure_ascii=False))
+    elif args.action == "prune":
+        res = prune_watchlist(
+            wl_path,
+            max_failures=args.max_failures,
+            remove=bool(args.remove),
+            dry_run=bool(args.dry_run),
+        )
+        print(json.dumps(res, ensure_ascii=False))
 
 
 if __name__ == "__main__":

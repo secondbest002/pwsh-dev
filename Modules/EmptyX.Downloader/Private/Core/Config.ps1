@@ -79,6 +79,9 @@ $Script:DLDefaultConfig = @{
     LeakGalleryDoHUrl      = "https://cloudflare-dns.com/dns-query"
     LeakGalleryProxy       = $null
     LeakGalleryDelay       = 0.5
+
+    # Pre-flight Disk Space Guard
+    MinFreeSpaceGB         = 2.0
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -200,7 +203,8 @@ function Get-DLConfig {
             "InstagramMinCookieHours", "InstagramAccountDelayMin", "InstagramAccountDelayMax",
             "JAVStoragePath", "JAVPreferredQuality", "JAVThreads",
             "LeakGalleryPath", "LeakGalleryArchivePath", "LeakGalleryThreads",
-            "LeakGalleryDoHUrl", "LeakGalleryProxy", "LeakGalleryDelay"
+            "LeakGalleryDoHUrl", "LeakGalleryProxy", "LeakGalleryDelay",
+            "MinFreeSpaceGB"
         )]
         [string]$Key
     )
@@ -249,7 +253,8 @@ function Set-DLConfig {
             "InstagramMinCookieHours", "InstagramAccountDelayMin", "InstagramAccountDelayMax",
             "JAVStoragePath", "JAVPreferredQuality", "JAVThreads",
             "LeakGalleryPath", "LeakGalleryArchivePath", "LeakGalleryThreads",
-            "LeakGalleryDoHUrl", "LeakGalleryProxy", "LeakGalleryDelay"
+            "LeakGalleryDoHUrl", "LeakGalleryProxy", "LeakGalleryDelay",
+            "MinFreeSpaceGB"
         )]
         [string]$Key,
 
@@ -287,5 +292,93 @@ function Set-DLConfig {
             Keys      = if ($Key) { @($Key) } else { $Config.Keys }
             Timestamp = Get-Date
         }
+    }
+}
+
+function Test-DLDiskSpace {
+    <#
+    .SYNOPSIS
+        Checks available free disk space on the target drive against MinFreeSpaceGB.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory, Position = 0)]
+        [string]$Path,
+
+        [Parameter()]
+        [double]$MinFreeSpaceGB = -1
+    )
+
+    $RequiredGB = if ($MinFreeSpaceGB -ge 0) {
+        $MinFreeSpaceGB
+    }
+    else {
+        $CfgVal = Get-DLConfig -Key "MinFreeSpaceGB"
+        if ($null -ne $CfgVal) { [double]$CfgVal } else { 2.0 }
+    }
+
+    if ($RequiredGB -le 0) {
+        return [PSCustomObject]@{
+            Passed     = $true
+            FreeGB     = $null
+            RequiredGB = $RequiredGB
+            Drive      = $null
+        }
+    }
+
+    try {
+        $FullPath = [System.IO.Path]::GetFullPath($Path)
+        $Root = [System.IO.Path]::GetPathRoot($FullPath)
+        if ([string]::IsNullOrWhiteSpace($Root) -or $Root.StartsWith("\\")) {
+            return [PSCustomObject]@{
+                Passed     = $true
+                FreeGB     = $null
+                RequiredGB = $RequiredGB
+                Drive      = $Root
+            }
+        }
+        $DriveInfo = [System.IO.DriveInfo]::new($Root)
+        $FreeGB = [math]::Round($DriveInfo.AvailableFreeSpace / 1GB, 2)
+        return [PSCustomObject]@{
+            Passed     = ($FreeGB -ge $RequiredGB)
+            FreeGB     = $FreeGB
+            RequiredGB = $RequiredGB
+            Drive      = $DriveInfo.Name
+        }
+    }
+    catch {
+        Write-Verbose "[Config] Disk space check bypassed for '$Path': $_"
+        return [PSCustomObject]@{
+            Passed     = $true
+            FreeGB     = $null
+            RequiredGB = $RequiredGB
+            Drive      = $null
+        }
+    }
+}
+
+function Assert-DLDiskSpace {
+    <#
+    .SYNOPSIS
+        Throws an actionable error if free disk space on the target drive is below MinFreeSpaceGB.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory, Position = 0)]
+        [string]$Path,
+
+        [Parameter()]
+        [double]$MinFreeSpaceGB = -1,
+
+        [switch]$Force
+    )
+
+    if ($Force) {
+        return
+    }
+
+    $Check = Test-DLDiskSpace -Path $Path -MinFreeSpaceGB $MinFreeSpaceGB
+    if (-not $Check.Passed) {
+        throw "Insufficient disk space on drive '$($Check.Drive)': $($Check.FreeGB) GB free, requires at least $($Check.RequiredGB) GB. Free up space, lower MinFreeSpaceGB via Set-DLConfig, or pass -Force to override."
     }
 }

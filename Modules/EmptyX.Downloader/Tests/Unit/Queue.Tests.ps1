@@ -106,6 +106,29 @@ Describe "Blueprint 06 Phase 1: Priority Queue & Lifecycle (BP6-G01, BP6-G02)" {
         $Script:DLCompletedJobs.Count | Should -Be 1
         Should -Invoke Invoke-GhostNap -Times 0
     }
+
+    It "W3-A1: Exports Invoke-DLEngine so Start-DLQueue worker runspaces resolve it after Import-Module" {
+        $ModuleManifest = Join-Path $PSScriptRoot "..\..\EmptyX.Downloader.psd1"
+        Import-Module $ModuleManifest -Force
+        $Exported = (Get-Module EmptyX.Downloader).ExportedFunctions.Keys
+        $Exported | Should -Contain "Invoke-DLEngine"
+
+        $Ps = [powershell]::Create()
+        try {
+            $null = $Ps.AddScript({
+                param($ManifestPath)
+                Import-Module $ManifestPath -Force
+                $cmd = Get-Command -Name Invoke-DLEngine -ErrorAction SilentlyContinue
+                return ($null -ne $cmd)
+            }).AddArgument($ModuleManifest)
+            $Resolved = $Ps.Invoke()
+            $Ps.HadErrors | Should -BeFalse
+            $Resolved[0] | Should -BeTrue
+        }
+        finally {
+            $Ps.Dispose()
+        }
+    }
 }
 
 Describe "Blueprint 06 Phase 1: Ghost Engine Poll-Isolation (BP6-G02)" {

@@ -618,7 +618,7 @@ function Get-Instagram {
                 $PyArgs.Add($ChunkMax.ToString($Invariant))
             }
 
-            $TempJson = [System.IO.Path]::GetTempFileName()
+            $TempJson = New-DLTempJsonPath -Prefix "ig"
             $PyArgs.Add("--json-file")
             $PyArgs.Add($TempJson)
 

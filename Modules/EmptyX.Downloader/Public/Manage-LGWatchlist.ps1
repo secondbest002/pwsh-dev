@@ -13,11 +13,11 @@ function Manage-LGWatchlist {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '')]
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')]
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '')]
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess = $true)]
     [Alias("lg-watch")]
     param(
         [Parameter(Position = 0)]
-        [ValidateSet("List", "Add", "Remove", "Enable", "Disable", "Tag", "Import")]
+        [ValidateSet("List", "Add", "Remove", "Enable", "Disable", "Tag", "Import", "Audit", "Prune")]
         [string]$Action = "List",
 
         [Parameter(Position = 1)]
@@ -38,6 +38,8 @@ function Manage-LGWatchlist {
         [string]$ImportFile,
         [switch]$IncludeDisabled,
         [string]$WatchlistPath,
+        [int]$MaxFailures = 3,
+        [switch]$Delete,
         [switch]$PassThru
     )
 
@@ -118,6 +120,18 @@ function Manage-LGWatchlist {
                 if ($t) { $CliArgs.Add("--tag"); $CliArgs.Add($t) }
             }
             $CliArgs.Add("--"); $CliArgs.Add($ImportFile)
+        }
+        "Audit" {
+            $CliArgs.Add("audit")
+            $CliArgs.Add("--max-failures"); $CliArgs.Add($MaxFailures.ToString())
+        }
+        "Prune" {
+            $CliArgs.Add("prune")
+            $CliArgs.Add("--max-failures"); $CliArgs.Add($MaxFailures.ToString())
+            if ($Delete) { $CliArgs.Add("--remove") }
+            if (-not $PSCmdlet.ShouldProcess(($WatchlistPath ?? "lg_watchlist.json"), "Prune LeakGallery watchlist (MaxFailures=$MaxFailures, Delete=$Delete)")) {
+                $CliArgs.Add("--dry-run")
+            }
         }
     }
 
