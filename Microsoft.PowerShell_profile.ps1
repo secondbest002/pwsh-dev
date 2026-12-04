@@ -77,8 +77,14 @@ try {
         $PoshDefaultTheme = 'clean-detailed'
 
         if (Test-Path $PoshConfigPath) {
-            $PoshCfg = Get-Content $PoshConfigPath -Raw | ConvertFrom-Json
-            $PoshThemeName = $PoshCfg.theme
+            try {
+                $PoshCfg = Get-Content $PoshConfigPath -Raw | ConvertFrom-Json
+                $PoshThemeName = $PoshCfg.theme
+            }
+            catch {
+                Write-Warning "Failed to parse '$PoshConfigPath'. Falling back to '$PoshDefaultTheme'."
+                $PoshThemeName = $PoshDefaultTheme
+            }
         }
         if (-not $PoshThemeName) { $PoshThemeName = $PoshDefaultTheme }
         if ($PoshThemeName -notmatch '^[a-zA-Z0-9._-]+$') {
@@ -141,4 +147,4 @@ if (Get-Module -Name PSReadLine) {
 
 # [6] Start
 # ------------------------------------------------------------------------------
-function Get-Cuaca { param([string]$City = 'kendari') curl.exe -s --max-time 5 "https://wttr.in/$City" }; Set-Alias -Name cuaca -Value Get-Cuaca
+function Get-Cuaca { param([string]$City = 'kendari') curl.exe -s --max-time 5 "https://wttr.in/$([uri]::EscapeDataString($City))" }; Set-Alias -Name cuaca -Value Get-Cuaca

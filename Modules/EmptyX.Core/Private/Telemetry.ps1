@@ -22,6 +22,8 @@ function Measure-EXFunction {
     The code to execute and measure.
     .PARAMETER PassThru
     If set, returns the result of the script block along with timing info.
+    .PARAMETER ThrowOnError
+    If set, rethrows the caught exception after recording the failed metric and publishing the event.
     .EXAMPLE
     Measure-EXFunction -Name "LoadConfig" -ScriptBlock { Get-EXConfig }
     .EXAMPLE
@@ -36,19 +38,23 @@ function Measure-EXFunction {
         [scriptblock]$ScriptBlock,
 
         [Parameter()]
-        [switch]$PassThru
+        [switch]$PassThru,
+
+        [Parameter()]
+        [switch]$ThrowOnError
     )
 
     $Stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
-    $Error.Clear()
     $Result = $null
     $Success = $true
+    $CaughtError = $null
 
     try {
         $Result = & $ScriptBlock
     }
     catch {
         $Success = $false
+        $CaughtError = $_
         Write-EXLog -Message "Measured function '$Name' failed: $_" -Level Warn -Source "Telemetry"
     }
     finally {
@@ -78,6 +84,10 @@ function Measure-EXFunction {
         }
     }
 
+    if (-not $Success -and $ThrowOnError -and $null -ne $CaughtError) {
+        throw $CaughtError
+    }
+
     if ($PassThru) {
         return [PSCustomObject]@{
             Result     = $Result
@@ -100,6 +110,8 @@ function Get-EXMetrics {
     Optional. Filter to a specific function name.
     .PARAMETER Summary
     If set, returns aggregated statistics instead of raw data.
+    .PARAMETER ExportPath
+    Optional file path (.jsonl or .csv) to export the collected metrics in UTF-8.
     .EXAMPLE
     Get-EXMetrics
     Get-EXMetrics -Name "LoadConfig" -Summary
@@ -110,7 +122,10 @@ function Get-EXMetrics {
         [string]$Name,
 
         [Parameter()]
-        [switch]$Summary
+        [switch]$Summary,
+
+        [Parameter()]
+        [string]$ExportPath
     )
 
     $Functions = if ($Name) {
@@ -138,22 +153,55 @@ function Get-EXMetrics {
                 }
             }
         }
-        return $Results | Sort-Object -Property TotalMs -Descending
+        $OutputData = @($Results | Sort-Object -Property TotalMs -Descending)
+    }
+    else {
+        # Return raw data
+        $AllMetrics = @()
+        foreach ($Entry in $Functions.GetEnumerator()) {
+            foreach ($Metric in $Entry.Value) {
+                $AllMetrics += [PSCustomObject]@{
+                    Name       = $Entry.Key
+                    Timestamp  = $Metric.Timestamp
+                    DurationMs = $Metric.DurationMs
+                    Success    = $Metric.Success
+                }
+            }
+        }
+        $OutputData = @($AllMetrics | Sort-Object Timestamp -Descending)
     }
 
-    # Return raw data
-    $AllMetrics = @()
-    foreach ($Entry in $Functions.GetEnumerator()) {
-        foreach ($Metric in $Entry.Value) {
-            $AllMetrics += [PSCustomObject]@{
-                Name       = $Entry.Key
-                Timestamp  = $Metric.Timestamp
-                DurationMs = $Metric.DurationMs
-                Success    = $Metric.Success
+    if ($ExportPath) {
+        $Extension = [System.IO.Path]::GetExtension($ExportPath).ToLowerInvariant()
+        if ($Extension -notin @('.jsonl', '.csv')) {
+            throw "Unsupported export format '$Extension'. Supported formats: .jsonl, .csv"
+        }
+
+        $ParentDir = Split-Path -Path $ExportPath -Parent
+        if ($ParentDir -and -not (Test-Path -LiteralPath $ParentDir)) {
+            $null = New-Item -Path $ParentDir -ItemType Directory -Force
+        }
+
+        if ($Extension -eq '.jsonl') {
+            $JsonLines = @($OutputData | ForEach-Object { $_ | ConvertTo-Json -Compress -Depth 5 })
+            if ($JsonLines.Count -gt 0) {
+                Set-Content -LiteralPath $ExportPath -Value $JsonLines -Encoding UTF8
+            }
+            else {
+                Set-Content -LiteralPath $ExportPath -Value '' -NoNewline -Encoding UTF8
+            }
+        }
+        else {
+            if ($OutputData.Count -gt 0) {
+                $OutputData | Export-Csv -LiteralPath $ExportPath -NoTypeInformation -Encoding UTF8
+            }
+            else {
+                Set-Content -LiteralPath $ExportPath -Value '' -NoNewline -Encoding UTF8
             }
         }
     }
-    return $AllMetrics | Sort-Object Timestamp -Descending
+
+    return $OutputData
 }
 
 function Reset-EXMetrics {

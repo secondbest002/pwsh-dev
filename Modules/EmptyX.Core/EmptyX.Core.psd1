@@ -54,6 +54,7 @@
         
         # === HEALTH CHECK ===
         'Test-EXCore',
+        'Invoke-EXWorkspaceDoctor',
         
         # === HELP ===
         'Get-EXHelp',
@@ -78,6 +79,7 @@
     )
     
     AliasesToExport   = @(
+        'ex-doctor',
         'mod',
         'sudo',
         'reload',

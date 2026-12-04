@@ -26,7 +26,29 @@ function Get-ConfigStore {
         }
     }
     if (Test-Path -LiteralPath $resolvedConfigPath) {
-        return Get-Content -LiteralPath $resolvedConfigPath -Raw | ConvertFrom-Json -AsHashtable
+        try {
+            $rawContent = Get-Content -LiteralPath $resolvedConfigPath -Raw -Encoding UTF8
+            if ([string]::IsNullOrWhiteSpace($rawContent)) {
+                throw [System.InvalidOperationException]::new("Configuration file '$resolvedConfigPath' is empty.")
+            }
+            $parsed = $rawContent | ConvertFrom-Json -AsHashtable
+            if ($null -eq $parsed -or -not ($parsed -is [hashtable])) {
+                throw [System.InvalidOperationException]::new("Configuration file '$resolvedConfigPath' did not parse to a JSON object.")
+            }
+            return $parsed
+        }
+        catch {
+            $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+            $backupPath = "$resolvedConfigPath.corrupt.$timestamp.bak"
+            try {
+                Copy-Item -LiteralPath $resolvedConfigPath -Destination $backupPath -Force
+            }
+            catch {
+                Write-Warning "Failed to back up corrupt config '$resolvedConfigPath' to '$backupPath': $($_.Exception.Message)"
+            }
+            Write-Warning "Config file '$resolvedConfigPath' is corrupt or empty ($($_.Exception.Message)). Backed up to '$backupPath' and reset to empty store."
+            return @{}
+        }
     }
     return @{}
 }
@@ -34,7 +56,17 @@ function Get-ConfigStore {
 function Save-ConfigStore {
     param([hashtable]$Config)
     Ensure-ConfigDir
-    $Config | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $script:ConfigPath
+    $tmpPath = "$($script:ConfigPath).tmp.$PID"
+    try {
+        $Config | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $tmpPath -Encoding UTF8
+        Move-Item -LiteralPath $tmpPath -Destination $script:ConfigPath -Force
+    }
+    catch {
+        if (Test-Path -LiteralPath $tmpPath) {
+            Remove-Item -LiteralPath $tmpPath -Force -ErrorAction SilentlyContinue
+        }
+        throw
+    }
 }
 
 function ConvertTo-PlainSecretText {

@@ -78,6 +78,7 @@ $AppAliases = @{
 
 # Register rhelp alias
 Set-Alias -Name rhelp -Value Show-RichHelp -Description "Rich Help Renderer" -ErrorAction SilentlyContinue
+Set-Alias -Name 'ex-doctor' -Value Invoke-EXWorkspaceDoctor -Description "EmptyX Workspace Doctor" -ErrorAction SilentlyContinue
 
 # Register simple hide/unhide aliases
 Set-Alias -Name hide -Value Hide-File -Description "Hide a file or folder" -ErrorAction SilentlyContinue
@@ -203,6 +204,7 @@ Export-ModuleMember -Function @(
     
     # === HEALTH CHECK ===
     'Test-EXCore',
+    'Invoke-EXWorkspaceDoctor',
     
     # === HELP ===
     'Get-EXHelp',
@@ -225,6 +227,7 @@ Export-ModuleMember -Function @(
     'ConvertTo-SleepDurationMinutes',
     'Invoke-EXGracefulWindowClose'
 ) -Alias @(
+    'ex-doctor',
     'mod',
     'sudo',
     'reload',
