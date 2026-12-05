@@ -152,6 +152,33 @@ def _load_theme() -> Dict[str, str]:
     return merged
 
 
+def _load_presets_catalog() -> Dict[str, Dict]:
+    import json
+    import os
+
+    catalog: Dict[str, Dict] = {}
+    built_in = SCRIPT_DIR.parents[2] / "Data" / "presets.json"
+    candidates = [built_in]
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        candidates.append(Path(appdata) / "EmptyX" / "Downloader" / "presets.json")
+    for path in candidates:
+        if not path.is_file():
+            continue
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            presets_node = raw.get("presets") if isinstance(raw, dict) and isinstance(raw.get("presets"), dict) else (
+                raw.get("Presets") if isinstance(raw, dict) and isinstance(raw.get("Presets"), dict) else raw
+            )
+            if isinstance(presets_node, dict):
+                for name, body in presets_node.items():
+                    if isinstance(body, dict):
+                        catalog[str(name)] = body
+        except Exception:
+            pass
+    return catalog
+
+
 class LeakGalleryTUIApp:
     def __init__(
         self,
@@ -197,6 +224,10 @@ class LeakGalleryTUIApp:
         self.split_by_type = False
         self.trending_period_idx = 1
         self.trending_period = TRENDING_PERIODS[self.trending_period_idx]
+        self.show_help = False
+        self._presets_catalog = _load_presets_catalog()
+        self.available_presets: List[str] = list(self._presets_catalog.keys())
+        self.active_preset: Optional[str] = None
 
         # Runtime state
         self._lock = threading.Lock()
@@ -232,6 +263,34 @@ class LeakGalleryTUIApp:
     def _bump_version(self) -> None:
         self.version += 1
         self.dirty = True
+
+    def cycle_preset(self) -> None:
+        if not self.available_presets:
+            self.log("No presets found in Data/presets.json")
+            return
+        if self.active_preset in self.available_presets:
+            idx = (self.available_presets.index(self.active_preset) + 1) % len(self.available_presets)
+        else:
+            idx = 0
+        chosen = self.available_presets[idx]
+        self.active_preset = chosen
+        body = self._presets_catalog.get(chosen, {})
+        engines = body.get("engines") if isinstance(body.get("engines"), dict) else (
+            body.get("Engines") if isinstance(body.get("Engines"), dict) else {}
+        )
+        lg_cfg = engines.get("LeakGallery") if isinstance(engines.get("LeakGallery"), dict) else {}
+        if "SmartUpdate" in lg_cfg:
+            self.smart_update = bool(lg_cfg["SmartUpdate"])
+        if "SplitByType" in lg_cfg:
+            self.split_by_type = bool(lg_cfg["SplitByType"])
+        if "MaxPages" in lg_cfg:
+            try:
+                self.max_pages = max(1, min(100, int(lg_cfg["MaxPages"])))
+            except Exception:
+                pass
+        if "Type" in lg_cfg and str(lg_cfg["Type"]) in MEDIA_TYPES:
+            self.media_type_idx = MEDIA_TYPES.index(str(lg_cfg["Type"]))
+        self.log(f"Applied preset '{chosen}'")
 
     def log(self, message: str) -> None:
         ts = time.strftime("%H:%M:%S")
@@ -453,8 +512,14 @@ class LeakGalleryTUIApp:
                 self.search_input_mode = True
             else:
                 self.smart_update = not self.smart_update
-        elif key in ("p", "P"):
+        elif key == "?":
+            self.show_help = not self.show_help
+        elif key == "ESC" and self.show_help:
+            self.show_help = False
+        elif key == "p":
             self.split_by_type = not self.split_by_type
+        elif key == "P":
+            self.cycle_preset()
         elif key == "+":
             self.max_pages = min(100, self.max_pages + 1)
         elif key == "-":
@@ -760,7 +825,23 @@ class LeakGalleryTUIApp:
         insp.add_row("MaxPages [+/-]", str(self.max_pages))
         insp.add_row("SmartUpdate [s]", "[green]ON[/]" if self.smart_update else "[dim]OFF[/]")
         insp.add_row("SplitByType [p]", "[green]ON[/]" if self.split_by_type else "[dim]OFF[/]")
-        layout["right"].update(Panel(insp, title="Inspector & Filters", border_style="bright_black"))
+        insp.add_row("Preset [P]", f"[bold cyan]{rich_escape(self.active_preset)}[/]" if self.active_preset else "[dim]Custom[/]")
+        if self.show_help:
+            help_tbl = Table.grid(padding=(0, 2))
+            help_tbl.add_column(style="bold cyan", width=12)
+            help_tbl.add_column(style="white")
+            help_tbl.add_row("1 - 4", "Switch Watchlist / Trending / Most Liked / Search")
+            help_tbl.add_row("j / k", "Move cursor down / up")
+            help_tbl.add_row("Space / a", "Select creator / Add creator to watchlist")
+            help_tbl.add_row("/  or  s", "Filter watchlist or start live search")
+            help_tbl.add_row("t / o / p", "Cycle Media Type, Sort, or SplitByType")
+            help_tbl.add_row("Shift+P", "Cycle preset from Data/presets.json")
+            help_tbl.add_row("+ / -", "Increase or decrease MaxPages")
+            help_tbl.add_row("r / x", "Run download / Cancel active worker")
+            help_tbl.add_row("? / Esc", "Toggle or close this Keyboard Help panel")
+            layout["right"].update(Panel(help_tbl, title="Keyboard Help (? to close)", border_style="cyan"))
+        else:
+            layout["right"].update(Panel(insp, title="Inspector & Filters", border_style="bright_black"))
 
         # Bottom Monitor Pane (escaped log lines to prevent Rich MarkupError)
         with self._lock:
@@ -787,6 +868,8 @@ class LeakGalleryTUIApp:
             ("a", "Add"),
             ("/", "Filter/Search"),
             ("r", "Run"),
+            ("P", "Preset"),
+            ("?", "Help"),
             ("x", "Cancel"),
             ("q", "Quit"),
         ]

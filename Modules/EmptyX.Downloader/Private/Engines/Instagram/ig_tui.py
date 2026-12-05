@@ -39,6 +39,15 @@ PYTHON_ROOT = Path(__file__).resolve().parents[2] / "Resources" / "Python"
 if str(PYTHON_ROOT) not in sys.path:
     sys.path.insert(0, str(PYTHON_ROOT))
 
+_EXVS_PRIVATE = Path(__file__).resolve().parents[3] / "EmptyX.Theme" / "Private"
+if _EXVS_PRIVATE.is_dir() and str(_EXVS_PRIVATE) not in sys.path:
+    sys.path.insert(0, str(_EXVS_PRIVATE))
+
+try:
+    from exvs_tui import load_tui_theme  # noqa: E402
+except Exception:
+    load_tui_theme = None
+
 from rich import box  # noqa: E402
 from rich.console import Console  # noqa: E402
 from rich.layout import Layout  # noqa: E402
@@ -62,7 +71,7 @@ from core.watchlist import (  # noqa: E402
 )
 
 
-THEME = {
+_DEFAULT_IG_THEME = {
     "surface0": "#313244",
     "surface1": "#45475a",
     "overlay0": "#6c7086",
@@ -76,6 +85,38 @@ THEME = {
     "peach": "#fab387",
     "red": "#f38ba8",
 }
+
+
+def _load_ig_theme(loader=None) -> Dict[str, str]:
+    merged = dict(_DEFAULT_IG_THEME)
+    active_loader = loader if loader is not None else load_tui_theme
+    try:
+        if active_loader is not None:
+            tokens = active_loader() or {}
+            if isinstance(tokens, dict):
+                if tokens.get("accent"):
+                    merged["blue"] = str(tokens["accent"])
+                    merged["lavender"] = str(tokens["accent"])
+                if tokens.get("primary"):
+                    merged["teal"] = str(tokens["primary"])
+                if tokens.get("success"):
+                    merged["green"] = str(tokens["success"])
+                if tokens.get("warning"):
+                    merged["yellow"] = str(tokens["warning"])
+                if tokens.get("error"):
+                    merged["red"] = str(tokens["error"])
+                if tokens.get("text"):
+                    merged["text"] = str(tokens["text"])
+                if tokens.get("muted"):
+                    merged["subtext0"] = str(tokens["muted"])
+                if tokens.get("border"):
+                    merged["surface1"] = str(tokens["border"])
+    except Exception:
+        pass
+    return merged
+
+
+THEME = _load_ig_theme()
 
 TAB_ORDER = ("posts", "reels", "stories", "highlights", "tagged")
 TAB_SHORT = {

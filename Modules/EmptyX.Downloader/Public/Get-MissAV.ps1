@@ -147,8 +147,14 @@
         $TotalSuccess = 0
         $TotalFailed = 0
 
-        # Resolve Default Storage
+        # Resolve Default Storage & Global Proxy Fallback
         $Output = Resolve-MissAVStoragePath -Output $Output
+        if ([string]::IsNullOrWhiteSpace($Proxy) -and (Get-Command -Name 'Get-DLConfig' -ErrorAction SilentlyContinue)) {
+            $GlobalProxy = Get-DLConfig -Key "DefaultProxy"
+            if (-not [string]::IsNullOrWhiteSpace($GlobalProxy)) {
+                $Proxy = [string]$GlobalProxy
+            }
+        }
     }
 
     process {
@@ -232,6 +238,14 @@
                 if ($Item) {
                     $TargetsToProcess.Add($Item)
                 }
+            }
+        }
+
+        # Pre-flight disk space guard (skip on -Info preview)
+        if (-not $Info -and $TargetsToProcess.Count -gt 0 -and (Get-Command -Name 'Assert-DLDiskSpace' -ErrorAction SilentlyContinue)) {
+            $DiskCheckPath = if (-not [string]::IsNullOrWhiteSpace($Output)) { $Output } else { Resolve-MissAVStoragePath -Output $Output }
+            if ($DiskCheckPath) {
+                Assert-DLDiskSpace -Path $DiskCheckPath -Force:$Force
             }
         }
 

@@ -251,6 +251,7 @@ function Get-Instagram {
         [switch]$NoSort,
         [switch]$EmergencyMode,
         [switch]$Force,
+        [switch]$Open,
         [switch]$PassThru,
         [string]$Preset,
 
@@ -355,6 +356,11 @@ function Get-Instagram {
             catch {
                 Write-Warning "Could not create directory at $($DestDir) - $_"
             }
+        }
+
+        # Pre-flight disk space guard (skip on -DryRun)
+        if (-not $DryRun -and (Get-Command -Name 'Assert-DLDiskSpace' -ErrorAction SilentlyContinue)) {
+            Assert-DLDiskSpace -Path $DestDir -Force:$Force
         }
 
         # Resolve Archive Path
@@ -707,6 +713,29 @@ function Get-Instagram {
         # Record Safety Strike on HTTP 429 / Rate Limit (Exit Code 3)
         if ($ExitCode -eq 3 -and $SummaryCategory -ne "QUOTA_EXCEEDED" -and (Get-Command New-SafetyStrike -ErrorAction SilentlyContinue)) {
             New-SafetyStrike -Platform "Instagram" -Type "VelocityLimit" -SessionKey $SessionKey -Reason "Rate limited during Get-Instagram ($SummaryCategory)"
+        }
+
+        if ($Open -and -not $DryRun -and $ExitCode -eq 0 -and $DestDir) {
+            try {
+                $ResolvedBase = [System.IO.Path]::GetFullPath($DestDir).TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+                $OpenTarget = [System.IO.Path]::GetFullPath($DestDir)
+                if ($AllTargets.Count -eq 1) {
+                    $SingleName = ($AllTargets[0] -replace '^@', '' -replace '^https?://(?:www\.)?instagram\.com/', '').Trim('/')
+                    if ($SingleName -and $SingleName -notmatch '[/\\:*?"<>|]') {
+                        $CandidateDir = [System.IO.Path]::GetFullPath((Join-Path $DestDir $SingleName))
+                        $NormalizedCandidate = $CandidateDir.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+                        if ($NormalizedCandidate.StartsWith($ResolvedBase, [System.StringComparison]::OrdinalIgnoreCase) -and (Test-Path -LiteralPath $CandidateDir -PathType Container)) {
+                            $OpenTarget = $CandidateDir
+                        }
+                    }
+                }
+                if (Test-Path -LiteralPath $OpenTarget -PathType Container) {
+                    Start-Process explorer.exe -ArgumentList $OpenTarget
+                }
+            }
+            catch {
+                Write-Warning "[Get-Instagram] Failed to open destination folder: $_"
+            }
         }
 
         if ($PassThru) {

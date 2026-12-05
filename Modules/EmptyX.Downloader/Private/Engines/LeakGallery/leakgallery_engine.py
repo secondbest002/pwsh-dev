@@ -104,6 +104,40 @@ WINDOWS_RESERVED_NAMES = {
 }
 
 
+class CircuitBreaker:
+    """Thread-safe polite circuit breaker that halts requests after repeated rate-limit/server errors."""
+
+    def __init__(self, threshold: int = 3, cooldown_seconds: float = 30.0):
+        self.threshold = max(1, int(threshold))
+        self.cooldown_seconds = max(0.0, float(cooldown_seconds))
+        self._lock = threading.Lock()
+        self._consecutive_failures = 0
+        self._opened_until = 0.0
+
+    def is_open(self) -> bool:
+        with self._lock:
+            if self._opened_until <= 0.0:
+                return False
+            if time.monotonic() >= self._opened_until:
+                self._opened_until = 0.0
+                self._consecutive_failures = 0
+                return False
+            return True
+
+    def record_failure(self, status_code: int = 0) -> bool:
+        with self._lock:
+            self._consecutive_failures += 1
+            if self._consecutive_failures >= self.threshold:
+                self._opened_until = time.monotonic() + self.cooldown_seconds
+                return True
+            return False
+
+    def record_success(self) -> None:
+        with self._lock:
+            self._consecutive_failures = 0
+            self._opened_until = 0.0
+
+
 def parse_rate_limit(spec: Optional[str]) -> Optional[int]:
     """Parse bandwidth spec like '5M', '500K', or '1048576' into bytes/sec."""
     if not spec:
@@ -458,6 +492,7 @@ class LeakGalleryClient:
         self._doh_lock = threading.Lock()
         self.rate_limited = False
         self.last_smart_skipped = 0
+        self.circuit_breaker = CircuitBreaker()
 
         # Ordered DoH resolver candidates
         self._doh_candidates: List[str] = []
@@ -550,6 +585,10 @@ class LeakGalleryClient:
         last_exc: Optional[Exception] = None
         last_resp = None
 
+        if self.circuit_breaker.is_open():
+            self.rate_limited = True
+            return None
+
         for attempt in range(max_attempts):
             req_kwargs = self._get_request_kwargs(referer=referer, stream=stream, params=params)
             if extra_headers:
@@ -562,9 +601,11 @@ class LeakGalleryClient:
                 if status in PERMANENT_HTTP_STATUSES:
                     if status == 403:
                         self.rate_limited = True
+                        self.circuit_breaker.record_failure(status)
                     return resp
 
                 if status in TRANSIENT_HTTP_STATUSES:
+                    self.circuit_breaker.record_failure(status)
                     if attempt < max_attempts - 1:
                         wait_s = 1.0 * (2 ** attempt) + random.uniform(0.0, 0.5)
                         if status == 429:

@@ -66,9 +66,15 @@ function Invoke-DLBatch {
         [ValidateScript({ Test-Path $_ -PathType Leaf })]
         [string]$BatchFile,
 
+        [Parameter(Mandatory, ParameterSetName = 'Clipboard')]
+        [Alias('Clip')]
+        [switch]$FromClipboard,
+
         [string]$Preset,
 
         [string]$Output,
+
+        [string]$ExportFailed,
 
         [switch]$DryRun,
 
@@ -102,6 +108,28 @@ function Invoke-DLBatch {
                     continue
                 }
                 $RawItems.Add($Trimmed)
+            }
+        }
+        elseif ($PSCmdlet.ParameterSetName -eq 'Clipboard' -and $FromClipboard) {
+            $ClipText = ""
+            try {
+                $RawClip = Get-Clipboard -Raw -ErrorAction SilentlyContinue
+                if ($RawClip) { $ClipText = [string]$RawClip }
+            }
+            catch {
+                Write-Verbose "[Dispatcher] Clipboard read error: $_"
+            }
+
+            if ($ClipText) {
+                $SeenClip = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+                $UrlMatches = [regex]::Matches($ClipText, 'https?://[^\s"''<>]+')
+                foreach ($m in $UrlMatches) {
+                    $Candidate = $m.Value.Trim().TrimEnd('.,;)')
+                    if (-not (Test-DLTargetSafe -Target $Candidate)) { continue }
+                    if ((Get-DLEngine -Url $Candidate) -and $SeenClip.Add($Candidate)) {
+                        $RawItems.Add($Candidate)
+                    }
+                }
             }
         }
     }
@@ -216,6 +244,33 @@ function Invoke-DLBatch {
             }
 
             $Sw.Stop()
+            $GuidanceObj = if (-not $IsSuccess -and $ErrorCategory -and (Get-Command -Name 'Get-DLErrorGuidance' -ErrorAction SilentlyContinue)) {
+                Get-DLErrorGuidance -ErrorCategory $ErrorCategory
+            }
+            else {
+                $null
+            }
+
+            if (-not $DryRun) {
+                $PartialId = ($Item -replace '[^a-zA-Z0-9._-]', '_')
+                if ($PartialId.Length -gt 80) { $PartialId = $PartialId.Substring(0, 80) }
+                if ($IsSuccess) {
+                    if (Get-Command -Name 'Complete-DLPartial' -ErrorAction SilentlyContinue) {
+                        Complete-DLPartial -Platform $Engine.Name -VideoId $PartialId
+                    }
+                }
+                else {
+                    if (Get-Command -Name 'Register-DLPartial' -ErrorAction SilentlyContinue) {
+                        $DestForPartial = if (-not [string]::IsNullOrWhiteSpace($Output)) { $Output } else { Get-DLConfig -Key "DefaultPath" }
+                        if (-not $DestForPartial) { $DestForPartial = "." }
+                        Register-DLPartial -Url $Item -Platform $Engine.Name -VideoId $PartialId -OutputPath $DestForPartial -Options @{
+                            Preset        = $Preset
+                            ErrorCategory = $ErrorCategory
+                        }
+                    }
+                }
+            }
+
             $Results.Add([PSCustomObject]@{
                     Target         = $Item
                     Engine         = $Engine.Name
@@ -223,6 +278,7 @@ function Invoke-DLBatch {
                     Success        = $IsSuccess
                     ExitCode       = $ExitCode
                     ErrorCategory  = $ErrorCategory
+                    Guidance       = $GuidanceObj
                     ElapsedSeconds = [math]::Round($Sw.Elapsed.TotalSeconds, 2)
                     RawResult      = $Raw
                 })
@@ -235,6 +291,15 @@ function Invoke-DLBatch {
         $BatchStopwatch.Stop()
         $SucceededCount = @($Results | Where-Object { $_.Success }).Count
         $FailedCount = $Results.Count - $SucceededCount
+
+        if (-not [string]::IsNullOrWhiteSpace($ExportFailed) -and $FailedCount -gt 0) {
+            $FailedTargets = @($Results | Where-Object { -not $_.Success } | ForEach-Object { $_.Target })
+            $ExportParent = Split-Path -Path $ExportFailed -Parent
+            if ($ExportParent -and -not (Test-Path -LiteralPath $ExportParent)) {
+                $null = New-Item -ItemType Directory -Path $ExportParent -Force
+            }
+            $FailedTargets | Set-Content -LiteralPath $ExportFailed -Encoding UTF8
+        }
         $TotalDownloaded = 0
         $TotalSkipped = 0
         foreach ($R in $Results) {

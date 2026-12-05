@@ -15,6 +15,7 @@
     FunctionsToExport = @(
         # Instagram Specialist Archival
         'Get-Instagram',
+        'Get-InstagramClipboard',
         'Sync-Instagram',
         'Manage-IGWatchlist',
         'Start-IGTUI',
@@ -26,11 +27,18 @@
         'Move-IGDownload',
         # Maintenance & Tooling
         'Update-DLTools',
+        'Test-DLHealth',
+        'Start-DLHub',
+        'Sync-DLAll',
+        'Send-DLNotification',
+        'Register-DLNotificationListener',
         # MissAV Specialist Acquisition & Discovery
         'Get-MissAV',
         'Start-MissAV',
         'Find-MissAV',
         'Get-MissAVClipboard',
+        'Manage-MissAVWatchlist',
+        'Sync-MissAV',
         # LeakGallery Specialist Acquisition
         'Get-LeakGallery',
         'Manage-LGWatchlist',
@@ -53,6 +61,9 @@
         'Get-DLEngine',
         'Get-DLEngines',
         'Invoke-DLEngine',
+        'Get-DLErrorGuidance',
+        'Get-DLPartial',
+        'Clear-DLPartial',
         'Resume-DLDownload',
         'Join-MediaSegments',
         'Get-SafetyStatus',
@@ -68,6 +79,7 @@
     AliasesToExport   = @(
         'ig',            # Get-Instagram
         'ig-archive',    # Get-Instagram
+        'ig-clip',       # Get-InstagramClipboard
         'ig-sync',       # Sync-Instagram
         'ig-watch',      # Manage-IGWatchlist
         'ig-tui',        # Start-IGTUI
@@ -79,6 +91,9 @@
         'igh',           # Get-IGHarvest
         'Sort-IGDownload', # Move-IGDownload
         'dl-update',     # Update-DLTools
+        'dl-doctor',     # Test-DLHealth
+        'dl-hub',        # Start-DLHub
+        'dl-sync',       # Sync-DLAll
         'dl-stats',      # Get-DLStats
         'dlh',           # Get-DLHistory
         'dl-preset',     # Get-DLPreset
@@ -87,6 +102,8 @@
         'missav-tui',    # Start-MissAV
         'missav-search', # Find-MissAV
         'missav-clip',   # Get-MissAVClipboard
+        'missav-watch',  # Manage-MissAVWatchlist
+        'missav-sync',   # Sync-MissAV
         'leakgallery',   # Get-LeakGallery
         'lg',            # Get-LeakGallery
         'lg-watch',      # Manage-LGWatchlist

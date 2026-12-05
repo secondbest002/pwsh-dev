@@ -165,8 +165,21 @@ function Get-LeakGallery {
             }
         }
 
-        # Resolve Default Output Directory via single storage path resolver
+        # Resolve Default Output Directory & Global Guardrail Fallbacks
         $Output = Resolve-LeakGalleryStoragePath -Output $Output
+        if ([string]::IsNullOrWhiteSpace($RateLimit) -and (Get-Command -Name 'Get-DLConfig' -ErrorAction SilentlyContinue)) {
+            $GlobalRate = Get-DLConfig -Key "BandwidthLimit"
+            if (-not [string]::IsNullOrWhiteSpace($GlobalRate)) {
+                $RateLimit = [string]$GlobalRate
+            }
+        }
+        if ([string]::IsNullOrWhiteSpace($Proxy) -and (Get-Command -Name 'Get-DLConfig' -ErrorAction SilentlyContinue)) {
+            $GlobalProxy = Get-DLConfig -Key "DefaultProxy"
+            if (-not [string]::IsNullOrWhiteSpace($GlobalProxy)) {
+                $Proxy = [string]$GlobalProxy
+                $null = $EffectiveBound.Add('Proxy')
+            }
+        }
     }
 
     process {
@@ -222,6 +235,13 @@ function Get-LeakGallery {
             Write-Host "[LeakGallery] No target specified." -ForegroundColor Yellow
             Write-Host "Usage: Get-LeakGallery <creator_or_url> [-Type Photos|Videos] [-Info]" -ForegroundColor Gray
             return
+        }
+
+        if (-not $Info -and (Get-Command -Name 'Assert-DLDiskSpace' -ErrorAction SilentlyContinue)) {
+            $DiskCheckPath = if (-not [string]::IsNullOrWhiteSpace($Output)) { $Output } else { Get-DLConfig -Key "LeakGalleryPath" }
+            if ($DiskCheckPath) {
+                Assert-DLDiskSpace -Path $DiskCheckPath -Force:$Force
+            }
         }
 
         Write-Verbose "[LeakGallery] Starting batch execution with $($AllTargets.Count) target(s)"

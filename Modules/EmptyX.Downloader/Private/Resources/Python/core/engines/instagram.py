@@ -423,6 +423,8 @@ class InstagramEngine:
         emergency_mode: bool,
         verbose: bool,
         metadata: bool,
+        rate_limit: Optional[str] = None,
+        proxy: Optional[str] = None,
     ) -> List[str]:
         """Compile single-process gallery-dl CLI arguments."""
         args = [self.bin]
@@ -478,6 +480,11 @@ class InstagramEngine:
             args.extend(["--sleep-request", "8-15", "--sleep", "10-20"])
         elif fast_mode:
             args.extend(["--sleep-request", "0.5", "--sleep", "0.5"])
+
+        if rate_limit and str(rate_limit).strip():
+            args.extend(["--limit-rate", str(rate_limit).strip()])
+        if proxy and str(proxy).strip():
+            args.extend(["--proxy", str(proxy).strip()])
 
         args.append(parsed.target_url)
         return args

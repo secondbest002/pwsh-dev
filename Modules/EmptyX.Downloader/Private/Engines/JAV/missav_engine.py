@@ -176,55 +176,67 @@ def render_completion_card(result: Dict):
     console.print(panel)
 
 
-def search_missav(query: str, max_pages: int = 5, doh_url: str = DEFAULT_DOH, proxy: Optional[str] = None) -> List[Dict]:
-    headers = get_default_headers(referer="https://missav.ws/")
-
-    req_kwargs = {"headers": headers, "timeout": 20}
-    if doh_url:
-        req_kwargs["doh_url"] = doh_url
-    if proxy:
-        req_kwargs["proxy"] = proxy
-
+def search_missav(
+    query: str,
+    max_pages: int = 5,
+    doh_url: str = DEFAULT_DOH,
+    proxy: Optional[str] = None,
+    domains: Optional[List[str]] = None,
+) -> List[Dict]:
+    candidate_domains = list(domains) if domains else list(ACTIVE_DOMAINS)
     results = []
     seen_codes = set()
 
     with requests.Session(impersonate="chrome124") as session:
-        for page in range(1, max_pages + 1):
-            search_url = f"https://missav.ws/en/search/{urllib.parse.quote(query)}?page={page}"
-            try:
-                resp = session.get(search_url, **req_kwargs)
-                if resp.status_code != 200:
+        for domain in candidate_domains:
+            headers = get_default_headers(referer=f"https://{domain}/")
+            req_kwargs = {"headers": headers, "timeout": 20}
+            if doh_url:
+                req_kwargs["doh_url"] = doh_url
+            if proxy:
+                req_kwargs["proxy"] = proxy
+
+            mirror_ok = False
+            for page in range(1, max_pages + 1):
+                search_url = f"https://{domain}/en/search/{urllib.parse.quote(query)}?page={page}"
+                try:
+                    resp = session.get(search_url, **req_kwargs)
+                    if resp.status_code != 200:
+                        break
+                except Exception:
                     break
-            except Exception:
-                break
 
-            soup = BeautifulSoup(resp.text, "html.parser")
-            page_new = 0
+                mirror_ok = True
+                soup = BeautifulSoup(resp.text, "html.parser")
+                page_new = 0
 
-            for a in soup.find_all("a", href=True):
-                href = a["href"]
-                match = re.search(r"/en/([a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)+)$", href)
-                if not match:
-                    continue
-                code = match.group(1).upper()
-                if not re.search(r"\d", code) or code in seen_codes or any(x in code for x in ["VIP", "LOGIN", "REGISTER"]):
-                    continue
-                seen_codes.add(code)
+                for a in soup.find_all("a", href=True):
+                    href = a["href"]
+                    match = re.search(r"/en/([a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)+)$", href)
+                    if not match:
+                        continue
+                    code = match.group(1).upper()
+                    if not re.search(r"\d", code) or code in seen_codes or any(x in code for x in ["VIP", "LOGIN", "REGISTER"]):
+                        continue
+                    seen_codes.add(code)
 
-                img = a.find("img")
-                alt_title = img.get("alt", "") if img else ""
-                card_text = a.get_text(strip=True)
-                title = alt_title or card_text
-                clean_title = re.sub(r"^" + re.escape(code) + r"\s*", "", title, flags=re.I).strip()
+                    img = a.find("img")
+                    alt_title = img.get("alt", "") if img else ""
+                    card_text = a.get_text(strip=True)
+                    title = alt_title or card_text
+                    clean_title = re.sub(r"^" + re.escape(code) + r"\s*", "", title, flags=re.I).strip()
 
-                results.append({
-                    "code": code,
-                    "title": clean_title or title,
-                    "url": f"https://missav.ws/en/{code.lower()}"
-                })
-                page_new += 1
+                    results.append({
+                        "code": code,
+                        "title": clean_title or title,
+                        "url": f"https://{domain}/en/{code.lower()}"
+                    })
+                    page_new += 1
 
-            if page_new == 0:
+                if page_new == 0:
+                    break
+
+            if mirror_ok:
                 break
 
     return results
@@ -566,7 +578,7 @@ class HLSLoopbackProxy:
             await self.session.close()
         logger.info("HLS Loopback Proxy stopped.")
 
-    async def _fetch_remote(self, url: str, timeout: int = 30):
+    async def _fetch_remote(self, url: str, timeout: int = 30, max_retries: int = 3):
         headers = get_default_headers(referer=self.referer)
         req_kwargs = {"headers": headers, "timeout": timeout}
         if self.doh_url:
@@ -574,7 +586,24 @@ class HLSLoopbackProxy:
         if self.proxy:
             req_kwargs["proxy"] = self.proxy
 
-        return await self.session.get(url, **req_kwargs)
+        retryable_codes = {429, 500, 502, 503, 504}
+        last_exc = None
+        last_resp = None
+        for attempt in range(max(1, max_retries)):
+            try:
+                resp = await self.session.get(url, **req_kwargs)
+                last_resp = resp
+                if getattr(resp, "status_code", 200) not in retryable_codes or attempt == max_retries - 1:
+                    return resp
+            except Exception as exc:
+                last_exc = exc
+                if attempt == max_retries - 1:
+                    raise
+            await asyncio.sleep(0.15 * (2 ** attempt))
+
+        if last_resp is not None:
+            return last_resp
+        raise last_exc
 
     def _rewrite_playlist(self, m3u8_text: str, base_url: str) -> str:
         rewritten_lines = []

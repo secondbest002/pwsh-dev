@@ -80,8 +80,12 @@ $Script:DLDefaultConfig = @{
     LeakGalleryProxy       = $null
     LeakGalleryDelay       = 0.5
 
-    # Pre-flight Disk Space Guard
+    # Pre-flight Disk Space Guard & Global Network Guardrails
     MinFreeSpaceGB         = 2.0
+    BandwidthLimit         = ""
+    DefaultProxy           = ""
+    EnableNotifications    = $true
+    NotificationMinSeconds = 30
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -204,7 +208,8 @@ function Get-DLConfig {
             "JAVStoragePath", "JAVPreferredQuality", "JAVThreads",
             "LeakGalleryPath", "LeakGalleryArchivePath", "LeakGalleryThreads",
             "LeakGalleryDoHUrl", "LeakGalleryProxy", "LeakGalleryDelay",
-            "MinFreeSpaceGB"
+            "MinFreeSpaceGB", "BandwidthLimit", "DefaultProxy",
+            "EnableNotifications", "NotificationMinSeconds"
         )]
         [string]$Key
     )
@@ -254,7 +259,8 @@ function Set-DLConfig {
             "JAVStoragePath", "JAVPreferredQuality", "JAVThreads",
             "LeakGalleryPath", "LeakGalleryArchivePath", "LeakGalleryThreads",
             "LeakGalleryDoHUrl", "LeakGalleryProxy", "LeakGalleryDelay",
-            "MinFreeSpaceGB"
+            "MinFreeSpaceGB", "BandwidthLimit", "DefaultProxy",
+            "EnableNotifications", "NotificationMinSeconds"
         )]
         [string]$Key,
 
