@@ -29,15 +29,16 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
+          python -m pip install "rich>=13.7.0"
           $reqPath = 'Modules/EmptyX.Downloader/Private/Resources/Python/requirements.txt'
-          if (Test-Path $reqPath) {
-            pip install -r $reqPath
-          }
           $venvDir = 'Modules/EmptyX.Downloader/Private/Resources/Python/.venv'
           if (-not (Test-Path $venvDir)) {
-            python -m venv --system-site-packages $venvDir
+            python -m venv $venvDir
           }
+          $venvPy = Join-Path $venvDir 'Scripts/python.exe'
           if (Test-Path $reqPath) {
+            & $venvPy -m pip install --upgrade pip
+            & $venvPy -m pip install -r $reqPath
             $hash = (Get-FileHash -Path $reqPath -Algorithm SHA256).Hash.ToLowerInvariant()
             Set-Content -Path (Join-Path $venvDir '.requirements.sha256') -Value $hash -Encoding UTF8 -NoNewline
           }
