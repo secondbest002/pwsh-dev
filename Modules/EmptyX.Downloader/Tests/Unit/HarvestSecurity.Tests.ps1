@@ -20,11 +20,14 @@ Describe "Blueprint 06 Phase 2: Isolated IPC Temp Paths (BP6-G03)" {
     It "New-DLTempJsonPath returns unique .json paths inside EmptyX\Downloader\ipc (not root %TEMP%)" {
         $Path1 = New-DLTempJsonPath
         $Path2 = New-DLTempJsonPath
+        $PrefixedPath = New-DLTempJsonPath -Prefix "ig"
 
         $Path1 | Should -Not -BeNullOrEmpty
         $Path2 | Should -Not -BeNullOrEmpty
+        $PrefixedPath | Should -Not -BeNullOrEmpty
         $Path1 | Should -Not -Be $Path2
         $Path1 | Should -Match '\.json$'
+        (Split-Path -Path $PrefixedPath -Leaf) | Should -Match '^ig_[0-9a-f]{32}\.json$'
 
         $ParentDir = Split-Path -Path $Path1 -Parent
         Test-Path -Path $ParentDir -PathType Container | Should -BeTrue

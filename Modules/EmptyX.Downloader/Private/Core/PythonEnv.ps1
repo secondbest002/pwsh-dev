@@ -171,7 +171,9 @@ function New-DLTempJsonPath {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '')]
     [CmdletBinding()]
     [OutputType([string])]
-    param()
+    param(
+        [string]$Prefix = ''
+    )
 
     $IpcDir = if ($env:LOCALAPPDATA) {
         [System.IO.Path]::Combine($env:LOCALAPPDATA, 'EmptyX', 'Downloader', 'ipc')
@@ -197,5 +199,13 @@ function New-DLTempJsonPath {
         }
     }
 
-    return [System.IO.Path]::Combine($IpcDir, "$([guid]::NewGuid().ToString('N')).json")
+    $SafePrefix = if ($Prefix) { ($Prefix -replace '[^a-zA-Z0-9_-]', '') } else { '' }
+    $FileName = if ($SafePrefix) {
+        "${SafePrefix}_$([guid]::NewGuid().ToString('N')).json"
+    }
+    else {
+        "$([guid]::NewGuid().ToString('N')).json"
+    }
+
+    return [System.IO.Path]::Combine($IpcDir, $FileName)
 }

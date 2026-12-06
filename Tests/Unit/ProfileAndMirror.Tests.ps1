@@ -49,7 +49,8 @@ Describe 'Microsoft.PowerShell_profile.ps1 Hardening (Wave 1A)' {
         $ifBlock = $ProfileAst.FindAll({
             param($node)
             $node -is [System.Management.Automation.Language.IfStatementAst] -and
-            $node.Extent.Text -match 'Test-Path\s+(-LiteralPath\s+)?\$PoshConfigPath' -and
+            $node.Clauses.Count -gt 0 -and
+            $node.Clauses[0].Item1.Extent.Text -match 'Test-Path\s+(-LiteralPath\s+)?\$PoshConfigPath' -and
             $node.Extent.Text -match 'ConvertFrom-Json'
         }, $true) | Select-Object -First 1
 
@@ -70,7 +71,8 @@ Describe 'Microsoft.PowerShell_profile.ps1 Hardening (Wave 1A)' {
         $ifBlock = $ProfileAst.FindAll({
             param($node)
             $node -is [System.Management.Automation.Language.IfStatementAst] -and
-            $node.Extent.Text -match 'Test-Path\s+(-LiteralPath\s+)?\$PoshConfigPath' -and
+            $node.Clauses.Count -gt 0 -and
+            $node.Clauses[0].Item1.Extent.Text -match 'Test-Path\s+(-LiteralPath\s+)?\$PoshConfigPath' -and
             $node.Extent.Text -match 'ConvertFrom-Json'
         }, $true) | Select-Object -First 1
 
@@ -81,7 +83,14 @@ Describe 'Microsoft.PowerShell_profile.ps1 Hardening (Wave 1A)' {
         $PoshDefaultTheme = 'clean-detailed'
         $PoshThemeName = $null
 
-        { Invoke-Expression $ifBlock.Extent.Text } | Should -Not -Throw
+        $threw = $false
+        try {
+            Invoke-Expression $ifBlock.Extent.Text
+        }
+        catch {
+            $threw = $true
+        }
+        $threw | Should -BeFalse
         $PoshThemeName | Should -Be $PoshDefaultTheme
     }
 }

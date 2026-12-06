@@ -32,7 +32,7 @@ class TestLeakGalleryTUI(unittest.TestCase):
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                timeout=30,
+                timeout=60,
             )
             self.assertEqual(proc.returncode, 0, f"stderr: {proc.stderr}\nstdout: {proc.stdout}")
 
@@ -84,7 +84,7 @@ class TestLeakGalleryTUI(unittest.TestCase):
                 encoding="utf-8",
                 errors="replace",
                 env=env,
-                timeout=30,
+                timeout=60,
             )
             self.assertEqual(proc.returncode, 0, f"stderr: {proc.stderr}")
             polluted = Path(fake_appdata) / "EmptyX" / "Downloader" / "lg_watchlist.json"

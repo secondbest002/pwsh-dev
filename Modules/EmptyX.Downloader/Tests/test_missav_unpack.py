@@ -536,11 +536,12 @@ class TestMissAVWave1TUIAndDownload(unittest.TestCase):
         mock_close = MagicMock(return_value=1)
         mock_suspend = MagicMock(return_value=0)
         mock_resume = MagicMock(return_value=0)
+        fake_windll = SimpleNamespace(
+            kernel32=SimpleNamespace(OpenProcess=mock_open, CloseHandle=mock_close),
+            ntdll=SimpleNamespace(NtSuspendProcess=mock_suspend, NtResumeProcess=mock_resume),
+        )
 
-        with patch.object(missav_tui.ctypes.windll.kernel32, "OpenProcess", mock_open), \
-             patch.object(missav_tui.ctypes.windll.kernel32, "CloseHandle", mock_close), \
-             patch.object(missav_tui.ctypes.windll.ntdll, "NtSuspendProcess", mock_suspend), \
-             patch.object(missav_tui.ctypes.windll.ntdll, "NtResumeProcess", mock_resume):
+        with patch.object(missav_tui.ctypes, "windll", fake_windll, create=True):
             self.assertTrue(missav_tui.suspend_process(1234))
             self.assertTrue(missav_tui.resume_process(1234))
 
