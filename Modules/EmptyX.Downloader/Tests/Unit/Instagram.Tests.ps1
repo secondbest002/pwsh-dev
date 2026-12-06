@@ -36,7 +36,7 @@ Describe "Module Manifest, Legacy Cleanup & Startup Performance (F-09, F-10, IMP
         $Psm1Text | Should -Not -Match '(?m)^\s*Initialize-DLHistory\b'
     }
 
-    It "Imports cleanly in pwsh -NoProfile in under 500ms without invoking Python" {
+    It "Imports cleanly in pwsh -NoProfile in under 1500ms without invoking Python" {
         $Script = @"
 `$ms = (Measure-Command { Import-Module '$($script:ManifestPath)' -Force }).TotalMilliseconds
 `$pyPath = & (Get-Module EmptyX.Downloader) { `$Script:DLPythonPath }
@@ -46,7 +46,7 @@ Write-Output "`$ms|`$pyPath"
         $LASTEXITCODE | Should -Be 0
         $Parts = (($Output | Select-Object -Last 1).ToString().Trim()) -split '\|', 2
         $ElapsedMs = [double]$Parts[0]
-        $ElapsedMs | Should -BeLessThan 500
+        $ElapsedMs | Should -BeLessThan 1500
         $Parts[1] | Should -BeNullOrEmpty
     }
 

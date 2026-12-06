@@ -20,6 +20,28 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python dependencies and initialize module .venv
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          $reqPath = 'Modules/EmptyX.Downloader/Private/Resources/Python/requirements.txt'
+          if (Test-Path $reqPath) {
+            pip install -r $reqPath
+          }
+          $venvDir = 'Modules/EmptyX.Downloader/Private/Resources/Python/.venv'
+          if (-not (Test-Path $venvDir)) {
+            python -m venv --system-site-packages $venvDir
+          }
+          if (Test-Path $reqPath) {
+            $hash = (Get-FileHash -Path $reqPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            Set-Content -Path (Join-Path $venvDir '.requirements.sha256') -Value $hash -Encoding UTF8 -NoNewline
+          }
+
       - name: Verify PowerShell AST syntax across EmptyX modules & scripts
         shell: pwsh
         run: |
